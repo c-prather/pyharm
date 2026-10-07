@@ -60,8 +60,14 @@ def do_plot(fig, dump, movie_type, plotrc):
         # PLOT
         if movie_type in figures.__dict__:
             # Named movie frame figures in figures.py
-            diag = load_result(plotrc['diag'])
-            del plotrc['diag']
+            # NB: figure functions take a diagnostics/results object, but many
+            # ignore it; if none was found (--nodiag or no diag file present),
+            # pass None rather than crashing in load_result(None).
+            diag = None
+            if plotrc.get('diag'):
+                diag = load_result(plotrc['diag'])
+            if 'diag' in plotrc:
+                del plotrc['diag']
             fig = figures.__dict__[movie_type](fig, dump, diag, plotrc)
         else:
             # Try to make a simple movie of just the stated variable
@@ -129,12 +135,12 @@ def do_plot(fig, dump, movie_type, plotrc):
                 sec = dump[:, 0, 0]
                 ax.plot(sec['r1d'], np.squeeze(sec[var])) # TODO some kind of radial_plot back in plot_dumps?
 
-                ax.set_ylim((plotrc['vmin'], plotrc['vmax']))
-                if plotrc['log']:
+                ax.set_ylim((plotrc.get('vmin', None), plotrc.get('vmax', None)))
+                if plotrc.get('log'):
                     ax.set_yscale('log')
-                if plotrc['window'] is not None:
+                if plotrc.get('window') is not None:
                     ax.set_xlim((plotrc['window'][0], plotrc['window'][1]))
-                if plotrc['log_r']:
+                if plotrc.get('log_r'):
                     ax.set_xscale('log')
                 ax.grid(True, axis='both')
                 ax.set_title(pretty(var))

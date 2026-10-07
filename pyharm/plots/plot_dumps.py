@@ -146,7 +146,13 @@ def plot_xz(ax, dump, var, vmin=None, vmax=None, window=(-40, 40, -40, 40),
             vmin = 10**vmin
             vmax = 10**vmax
         # If you saw a zero no you didn't.  Makes movies of compressed output bearable
-        var[var == 0.] = np.min(var[var != 0.])
+        nz = var[var != 0.]
+        if nz.size:
+            var[var == 0.] = np.min(nz)
+        else:
+            # Everything is zero (e.g. diffing a dump against itself):
+            # a floor of 1 keeps the log scale finite instead of crashing.
+            var[var == 0.] = 1.0
         mesh = pcolormesh_log(ax, x, z, var, cmap=cmap, vmin=vmin, vmax=vmax,
                               shading=shading, cbar=cbar) # Use this cbar, it's customized
         cbar = False # We don't need another later on
@@ -260,7 +266,13 @@ def plot_xy(ax, dump, var, vmin=None, vmax=None, window=None,
             vmin = 10**vmin
             vmax = 10**vmax
         # If you saw a zero no you didn't.  Makes movies of compressed output bearable
-        var[var == 0.] = np.min(var[var != 0.])
+        nz = var[var != 0.]
+        if nz.size:
+            var[var == 0.] = np.min(nz)
+        else:
+            # Everything is zero (e.g. diffing a dump against itself):
+            # a floor of 1 keeps the log scale finite instead of crashing.
+            var[var == 0.] = 1.0
         mesh = pcolormesh_log(ax, x, y, var, cmap=cmap, vmin=vmin, vmax=vmax,
                               shading=shading, cbar=cbar) # Use this cbar, it's customized
         cbar = False # We don't need another later on
@@ -408,7 +420,11 @@ def plot_slices(ax1, ax2, dump, var, field_overlay=False, nlines=10, **kwargs):
 
 def plot_diff_xy(ax, dump1, dump2, var, absolute=False, **kwargs):
     if not absolute:
-        plot_xy(ax, dump1, np.abs((dump1[var] - dump2[var])/dump1[var]),
+        # NB: guard the denominator -- identical dumps gave 0/0 = NaN,
+        # which then poisoned the log colorbar.
+        denom = np.where(dump1[var] != 0., dump1[var],
+                         np.finfo(np.float64).tiny)
+        plot_xy(ax, dump1, np.abs((dump1[var] - dump2[var])/denom),
             label=pretty(var), **kwargs)
     else:
         plot_xy(ax, dump1, np.abs(dump1[var] - dump2[var]),
@@ -416,7 +432,11 @@ def plot_diff_xy(ax, dump1, dump2, var, absolute=False, **kwargs):
 
 def plot_diff_xz(ax, dump1, dump2, var, absolute=False, **kwargs):
     if not absolute:
-        plot_xz(ax, dump1, np.abs((dump1[var] - dump2[var])/dump1[var]),
+        # NB: guard the denominator -- identical dumps gave 0/0 = NaN,
+        # which then poisoned the log colorbar.
+        denom = np.where(dump1[var] != 0., dump1[var],
+                         np.finfo(np.float64).tiny)
+        plot_xz(ax, dump1, np.abs((dump1[var] - dump2[var])/denom),
             label=pretty(var), **kwargs)
     else:
         plot_xz(ax, dump1, np.abs(dump1[var] - dump2[var]),

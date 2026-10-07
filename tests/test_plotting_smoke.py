@@ -75,12 +75,11 @@ def test_plot_slices_pair(small_state):
 
 
 def test_plot_diff(small_state, tmp_path):
-    """Identical states with log=True crash in plot_xz's zero-handling
-    (known bug: all-zero diff trips a zero-size min). Sentinel here; the
-    non-log path plots fine."""
+    """Identical states plot cleanly even with log=True (the all-zero
+    diff used to crash plot_xz's zero-handling with a zero-size min)."""
     fig, ax = plt.subplots()
-    with pytest.raises(ValueError):
-        plot_diff_xz(ax, small_state, small_state, "rho", log=True)
+    plot_diff_xz(ax, small_state, small_state, "rho", log=True)
+    assert axes_have_mesh(ax)
     plt.close(fig)
     fig, ax = plt.subplots()
     plot_diff_xz(ax, small_state, small_state, "rho", log=False)
@@ -154,15 +153,13 @@ def test_do_plot_variable_movies(small_state, tmp_path, movie_type):
 
 
 def test_do_plot_figure_function(small_state, tmp_path):
-    """Named figure functions go through the load_result(plotrc['diag'])
-    path; pass a dict so ana_results treats it as inline hst-like data."""
+    """Named figure functions go through the diag branch of do_plot;
+    diag=None must work now (used to crash in load_result(None))."""
     fig = plt.figure()
     plotrc = dict(diag=None, vmin=-6, vmax=1)
-    # 'simplest' is in figures.__dict__, so do_plot calls load_result first.
-    # load_result(None) raises TypeError; verify that documented failure
-    # mode, then call the figure function directly as the smoke test.
-    with pytest.raises(Exception):
-        do_plot(fig, small_state, "simplest", dict(plotrc))
+    # 'simplest' is in figures.__dict__, so do_plot goes through the figure
+    # path with a missing diag object -- must not raise.
+    do_plot(fig, small_state, "simplest", dict(plotrc))
     plt.close(fig)
 
     from pyharm.plots.figures import simplest

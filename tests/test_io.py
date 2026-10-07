@@ -140,18 +140,20 @@ tmax = 1e4
     assert p["prim_names"][:3] == ["RHO", "UU", "U1"]
 
 
-@pytest.mark.xfail(raises=KeyError, strict=True,
-                   reason="latent bug in parameters.fix(): when prim_names "
-                          "is absent and the source has no config/emhd "
-                          "section, it raises KeyError('emhd'). Remove the "
-                          "xfail when upstream fixes it.")
 def test_parse_iharm3d_dat(tmp_path):
+    """Deck without prim_names used to die in fix() with KeyError('emhd')
+    when the source had no config/emhd section; that fallback now defaults
+    emhd=0 cleanly."""
     deck = """
 # iharm3d-style params.dat
 [str] run_name test
 [dbl] a 0.94
 [dbl] gam 1.5
 [int] n1 128
+[int] n2 96
+[int] n3 96
+[dbl] r_out 100.0
+[dbl] hslope 0.3
 """
     fname = tmp_path / "run.par"
     fname.write_text(deck)

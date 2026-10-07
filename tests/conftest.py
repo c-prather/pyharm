@@ -97,8 +97,7 @@ def _synthetic_params():
 def small_state(tmp_path):
     """A full tiny synthetic FluidState, written through pyharm's writer and
     reloaded from disk: file-backed so slicing/reductions follow the real
-    usage path (memory-cache FluidStates cannot currently be sliced --
-    pyharm bug -- see test_memory_state_slice_bug).
+    usage path.
     """
     import numpy as np
 

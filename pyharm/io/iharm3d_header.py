@@ -195,11 +195,23 @@ def read_hdr(grp):
         params['codename'] = "KORAL"
         params['vnum'] = params['version'].split("v")[1]
     else:
-        # Illinois versioning scheme
-        params['codename'], params['codestatus'], params['vnum'] = params['version'].split("-")
-    
-    # Split vnum into a list of each point-separated number
-    params['vnum'] = [int(x) for x in params['vnum'].split(".")]
+        # Illinois versioning scheme. Be liberal: anything past the second
+        # dash is the version number, and non-dotted fallbacks are tolerated.
+        split = params['version'].split("-")
+        if len(split) >= 3:
+            params['codename'], params['codestatus'] = split[0], split[1]
+            params['vnum'] = "-".join(split[2:])
+        elif len(split) == 2:
+            params['codename'], params['vnum'] = split
+            params['codestatus'] = "alpha"
+        else:
+            params['codename'] = params['version']
+            params['codestatus'] = "alpha"
+            params['vnum'] = "0"
+
+    # Split vnum into a list of each point-separated number; tolerate junk
+    params['vnum'] = [int(x) if x.strip().isdigit() else 0
+                      for x in str(params['vnum']).split(".")]
 
     # iharm3d-specific workarounds:
     if params['codename'] == "iharm":

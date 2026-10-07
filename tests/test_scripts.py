@@ -78,15 +78,15 @@ def test_write_grid_from_dump(sample_file, script_runner, tmp_path):
 
 
 def test_write_grid_from_options(script_runner, tmp_path):
-    """NB: the option-parsing branch of pyharm-write-grid currently dies
-    with KeyError('base') (the click options never populate 'base').
-    Sentinel test for that upstream bug; remove xfail when fixed."""
+    """The option-parsing branch builds a grid from scratch (previously
+    died with KeyError('base'); fixed to route through make_some_grid)."""
     out = str(tmp_path / "go.h5")
     r = script_runner("pyharm-write-grid", "-c", "mks", "-a", "0.5",
-                      "--r_out", "100", "-n1", "32", "-n2", "24", "-n3", "24",
+                      "--r_out", "100", "-n1", "96", "-n2", "24", "-n3", "24",
                       "-o", out)
-    assert "KeyError: 'base'" in r.stderr
-    assert r.returncode != 0
+    assert r.returncode == 0, r.stderr
+    with h5py.File(out) as f:
+        assert f["r"].shape == (96, 24, 24)
 
 
 ## pyharm-write-xdmf ##
@@ -119,20 +119,19 @@ def test_plot_dump_frames(clean_dump_file, script_runner, tmp_path):
 
 
 def test_plot_dump_figure_type(clean_dump_file, script_runner, tmp_path):
-    """Named figure functions need a diag file; with none present,
-    pyharm-plot-dump logs the frame error and produces no frame but
-    still exits 0 (frame() swallows per-file exceptions). Sentinel for
-    that behavior; the direct figure-function smoke test lives in
-    test_plotting_smoke.py."""
+    """Named figure functions used to require a diag file even when they
+    ignore it (frame.py crashed in load_result(None)); now they run with
+    diag=None and produce a frame."""
     run = tmp_path / "run2"
     dumps = run / "dumps"
     dumps.mkdir(parents=True)
     shutil.copy(clean_dump_file, dumps / "dump_00100.h5")
     r = script_runner("pyharm-plot-dump", "simplest", "--debug", str(run))
     assert r.returncode == 0, r.stderr
-    assert "Error making frame" in r.stderr
+    assert "Error making frame" not in r.stderr
     frames = glob.glob(str(run / "frames_simplest" / "frame_t*.png"))
-    assert len(frames) == 0
+    assert len(frames) == 1
+    assert os.path.getsize(frames[0]) > 1000
 
 
 ## pyharm-analysis (integration) ##
@@ -153,12 +152,23 @@ def test_analysis_r_profiles(clean_dump_file, script_runner, tmp_path):
         assert "t" in f  # 'basic' analysis always runs
 
 
-## pyharm-diff (numeric mode; plotting mode crashes on identical files -- known bug) ##
+## pyharm-diff ##
 
 def test_diff_identical_no_plot(sample_file, script_runner, tmp_path):
     r = script_runner("pyharm-diff", sample_file, sample_file,
                       "-o", str(tmp_path / "diff"), "--no_plot")
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_diff_identical_plot_mode(sample_file, script_runner, tmp_path):
+    """Plot mode on identical files used to crash in plot_xz's log path
+    (zero-size min); now it renders."""
+    base = str(tmp_path / "diffout")
+    r = script_runner("pyharm-diff", sample_file, sample_file,
+                      "-o", base)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert os.path.exists(base + "_xz.png")
+    assert os.path.getsize(base + "_xz.png") > 10000
 
 
 def test_diff_detects_perturbation(sample_file, script_runner, tmp_path):

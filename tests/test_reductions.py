@@ -142,12 +142,10 @@ def test_flatten_xy_thphi_wrap(small_state):
 ## theta profiles ##
 
 def test_theta_profile_constant(small_state):
-    """Plain averaging path (use_gdet=False) is exact for constants.
-    NB: the gdet-weighted path has a broadcasting quirk -- 'gdet' comes
-    back with shape (N1,N2,1) while sliced vars are (N1,N2,N3), and the
-    folded denominator misses both an N3 factor and hemispheric symmetry
-    on coarse grids -- so constancy is not asserted there.
-    """
+    """Both averaging paths are exact for constants. NB: the gdet-weighted
+    path used to mis-broadcast the (N1,N2,1)-shaped gdet against the
+    (N1,N2,N3) integrand/denominator; a constant no longer averaged to
+    itself there. Regression coverage for that fix."""
     s = small_state
     s.cache["constvar"] = 2.5 * np.ones(s["RHO"].shape)
     prof = theta_profile(s, "constvar", start=2, use_gdet=False)
@@ -156,6 +154,10 @@ def test_theta_profile_constant(small_state):
     prof_nf = theta_profile(s, "constvar", start=2, use_gdet=False, fold=False)
     assert prof_nf.shape == (s["n2"],)
     assert np.allclose(prof_nf, 2.5, rtol=1e-10)
+    prof_g = theta_profile(s, "constvar", start=2, use_gdet=True)
+    assert np.allclose(prof_g, 2.5, rtol=1e-10)
+    prof_g_nf = theta_profile(s, "constvar", start=2, use_gdet=True, fold=False)
+    assert np.allclose(prof_g_nf, 2.5, rtol=1e-10)
 
 
 ## correlations ##
@@ -183,10 +185,10 @@ def test_corr_fft_vs_direct(small_state):
     assert Rf.shape == (3, 32) and Rd.shape == (3, 32)
     # both self-correlations peak at zero-lag with unit zeroth entry
     assert np.allclose(Rf[:, 0], 1.0) and np.allclose(Rd[:, 0], 1.0)
-    # NB: strict FFT-vs-direct equality of higher lags is not asserted:
-    # both implementations share an in-place normalization aliasing quirk
-    # (normR = R[:,0] is a view mutated during the divide), so normalized
-    # higher lags differ from the textbook normalization.
+    # NB: strict FFT-vs-direct equality used to fail at higher lags:
+    # normR = R[:,0] aliased the column being divided. With the .copy()
+    # fix both paths give the textbook normalized autocorrelation.
+    assert np.allclose(Rf, Rd, atol=1e-10)
 
 
 def test_corr_length_exp_decay():
@@ -207,15 +209,14 @@ def test_pspec_sine_peak():
     T = 64.0  # period
     t = np.arange(n) * dt
     sig = np.sin(2 * np.pi * t / T)
-    # bin=None is broken in pspec (UnboundLocalError on freqs); 'fib' is
-    # the supported path
-    freqs, P = pspec(sig, dt=dt, window=1024, bin="fib")
-    freqs = np.asarray(freqs)
-    P = np.asarray(P)
-    peak = freqs[np.argmax(P)]
-    # fib binning is coarse at high f but fine near the peak; allow the
-    # nearest few bins
-    assert np.isclose(peak, 1.0 / T, rtol=0.15)
+    # both binning paths should localize the peak; 'fib' is coarse at
+    # high f but fine near the peak
+    for b in ("fib", None):
+        freqs, P = pspec(sig, dt=dt, window=1024, bin=b)
+        freqs = np.asarray(freqs)
+        P = np.asarray(P)
+        peak = freqs[np.argmax(P)]
+        assert np.isclose(peak, 1.0 / T, rtol=0.15)
 
 
 def test_pspec_zeros():
@@ -223,21 +224,23 @@ def test_pspec_zeros():
     assert np.all(np.asarray(P) == 0.0)
 
 
-## pyharm bug sentinels (documented current behavior; update if fixed) ##
+## regression tests for previously-buggy paths ##
 
-def test_pspec_bin_none_broken():
-    """pspec(..., bin=None) raises UnboundLocalError (freqs unbound).
-    Sentinel: if this starts passing, the upstream bug was fixed."""
-    with pytest.raises(UnboundLocalError):
-        pspec(np.random.default_rng(0).normal(size=256), dt=1.0,
-              window=128, bin=None)
+def test_pspec_bin_none():
+    """pspec(..., bin=None) used to raise UnboundLocalError (freqs was
+    only bound in the fib-binning branch). Regression test for the fix."""
+    freqs, P = pspec(np.random.default_rng(0).normal(size=256), dt=1.0,
+                     window=128, bin=None)
+    assert len(freqs) == len(P)
 
 
-def test_flatten_thphi_string_var_broken(small_state):
-    """flatten_thphi(dump, 'var', at=int) -> TypeError in FluidState
-    slicing of memory-cached grids. Sentinel for the upstream bug."""
-    with pytest.raises(TypeError):
-        flatten_thphi(small_state, "rho", at=2)
+def test_flatten_thphi_string_var(small_state):
+    """flatten_thphi(dump, 'var', at=int) used to raise TypeError inside
+    FluidState slicing (dump[at][var] instead of dump[at, :, :][var]).
+    Regression test for the fix."""
+    prof = flatten_thphi(small_state, "rho", at=2)
+    ref = np.asarray(small_state["rho"])[2].reshape(small_state["n2"], -1)
+    assert np.allclose(np.squeeze(prof), ref, rtol=1e-10)
 
 
 ## anchoring on the real sample dump ##
