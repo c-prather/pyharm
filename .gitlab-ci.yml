@@ -1,0 +1,48 @@
+# pyharm CI: unit tests (fast, self-contained) and integration tests
+# (download the ~300 MB Dataverse sample dump first).
+# Unit-only runs are useful as a quick gate; integration covers the real-data
+# regression suite in tests/test_scripts.py and friends.
+
+stages:
+  - test
+
+default:
+  image: python:3.12
+  interruptible: true
+  cache:
+    key: pip-$CI_COMMIT_REF_SLUG
+    paths:
+      - .cache/pip
+  variables:
+    PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+    MPLBACKEND: Agg
+
+.install: &install
+  before_script:
+    - python -m pip install --upgrade pip
+    - python -m pip install -e .
+    - python -m pip install pytest
+
+test:unit:
+  stage: test
+  <<: *install
+  script:
+    # Integration tests requiring the sample dump skip themselves with a
+    # clear message when it's absent; everything else must pass.
+    - pytest -q tests/ --junitxml=report-unit.xml
+  artifacts:
+    when: always
+    reports:
+      junit: report-unit.xml
+
+test:integration:
+  stage: test
+  <<: *install
+  script:
+    - python scripts/get_sample_dump.py
+    - pytest -q tests/ --junitxml=report.xml
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+    expire_in: 1 week
