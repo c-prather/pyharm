@@ -28,7 +28,11 @@ def main(path=None):
 
     print(f"Downloading {FNAME} ({EXPECTED_SIZE/1e6:.0f} MB)...")
     tmp = fname + ".part"
-    with urllib.request.urlopen(DATAFILE_URL) as resp, open(tmp, "wb") as out:
+    # NB: Dataverse's CDN rejects urllib's default UA with 403; send a
+    # plain browser-ish one.
+    req = urllib.request.Request(
+        DATAFILE_URL, headers={"User-Agent": "pyharm-get-sample-dump/1.0"})
+    with urllib.request.urlopen(req) as resp, open(tmp, "wb") as out:
         done = 0
         while True:
             chunk = resp.read(1 << 20)
