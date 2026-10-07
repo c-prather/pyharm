@@ -6,6 +6,10 @@
 stages:
   - test
 
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  MPLBACKEND: Agg
+
 default:
   image: python:3.12
   interruptible: true
@@ -13,9 +17,6 @@ default:
     key: pip-$CI_COMMIT_REF_SLUG
     paths:
       - .cache/pip
-  variables:
-    PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
-    MPLBACKEND: Agg
 
 .install: &install
   before_script:
