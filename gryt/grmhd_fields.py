@@ -10,12 +10,96 @@ from scipy.interpolate import RegularGridInterpolator as rgi
 
 import yt
 from yt.fields.api import register_field_plugin
+from yt.fields.derived_field import ValidateDataField
+
+# Defines the "gr" metric fields (lapse, gdet, gcon_ij, gcov_ij) that the
+# 4-vector fields below depend on, and registers itself as a field plugin.
+from gryt.geometry_fields import setup_gr_fields
+
+
+def _lorentz_gamma(data):
+    """Lorentz factor of the fluid w.r.t. the normal observer, from the
+    covariant metric and spatial components of u (matches pyharm.lorentz_calc)"""
+    ftype = getattr(data.ds, "_gryt_grmhd_ftype", "gas")
+    gcov = lambda i, j: data["gr", "gcov_%d%d" % (i, j)]
+    U = lambda i: data[ftype, "uvec_%d" % i]
+    return np.sqrt(1.
+                   + gcov(1, 1) * U(1) ** 2
+                   + gcov(2, 2) * U(2) ** 2
+                   + gcov(3, 3) * U(3) ** 2
+                   + 2. * (gcov(1, 2) * U(1) * U(2)
+                           + gcov(1, 3) * U(1) * U(3)
+                           + gcov(2, 3) * U(2) * U(3)))
+
 
 @register_field_plugin
-def setup_grmhd_fields(registry, ftype="grmhd", slice_info=None):
+def setup_grmhd_fields(registry, ftype="gas", slice_info=None):
+    # NB yt's plugin loader always passes ftype="gas", so the vector fields
+    # land in the "gas" type alongside the KHARMA primitive aliases.
+    registry.ds._gryt_grmhd_ftype = ftype
 
+    # 4-vectors: yt only knows 3-vectors, so ucon/bcon/... register one scalar
+    # component per index (0 = t, matching pyharm's ucon[0..3]).
+    #
+    # ucon is the contravariant fluid 4-velocity, from the KHARMA primitives
+    # (spatial u^i = "uvec") and the metric, exactly as pyharm.variables:
+    #   u^0 = Gamma / alpha
+    #   u^i = u^i - Gamma * alpha * g^{0i}
+    # ucov is then ucon lowered with the covariant metric, again as pyharm's
+    # grid.lower_grid, and is what bcon is built from.
+    def _ucon(data, i):
+        if i == 0:
+            return _lorentz_gamma(data) / data["gr", "lapse"]
+        return (data[ftype, "uvec_%d" % i]
+                - _lorentz_gamma(data) * data["gr", "lapse"]
+                * data["gr", "gcon_0%d" % i])
+
+    def _ucov(data, i):
+        return sum(data["gr", "gcov_%d%d" % (i, k)] * _ucon(data, k)
+                   for k in range(4))
+
+    # bcon is the contravariant magnetic field 4-vector.  KHARMA's face-centered
+    # primitives B^i ("prims.B") are the magnetic field measured in the fluid
+    # frame up to the usual factor, and pyharm's bcon_calc inverts the definition
+    # b^mu u_mu = 0 to give:
+    #   b^0 = B^i u_i          (spatial B contracted with *covariant* u)
+    #   b^i = (B^i + b^0 u^i) / u^0
+    # We return zeros where no B is present, as pyharm does for B-less dumps.
+    def _bcon(data, i):
+        if ("parthenon", "prims.B_0") not in data.ds.field_list:
+            zero = np.zeros_like(data[ftype, "uvec_1"])
+            B = (zero, zero, zero)
+        else:
+            B = (data[ftype, "B_1"], data[ftype, "B_2"], data[ftype, "B_3"])
+        b0 = (B[0] * _ucov(data, 1)
+              + B[1] * _ucov(data, 2)
+              + B[2] * _ucov(data, 3))
+        if i == 0:
+            return b0
+        return (B[i - 1] + b0 * _ucon(data, i)) / _ucon(data, 0)
+
+    def _bcov(data, i):
+        return sum(data["gr", "gcov_%d%d" % (i, k)] * _bcon(data, k)
+                   for k in range(4))
+
+    def _make_component(func, i):
+        def _component(field, data):
+            return func(data, i)
+        return _component
+
+    for vec, func in [("ucon", _ucon), ("ucov", _ucov),
+                      ("bcon", _bcon), ("bcov", _bcov)]:
+        for i in range(4):
+            registry.add_field(
+                name=(ftype, "%s_%d" % (vec, i)),
+                function=_make_component(func, i),
+                sampling_type="local",
+                units="",
+            )
 
     def _jcov(field, data):
+        # Placeholder, as in the original: full jcov lowering is TODO once
+        # jcon's full 4-vector convention is settled.
         return data["gr", "gcov_00"]
 
     def _jsq(field, data):
@@ -25,11 +109,18 @@ def setup_grmhd_fields(registry, ftype="grmhd", slice_info=None):
             + data["parthenon", "jcon_3"]**2
         )
 
-    yt.add_field(
-    name=(ftype, "jsq"),
-    function=_jsq,
-    sampling_type="local",
-    units="",
+    # NB use registry.add_field, not the global yt.add_field: local fields
+    # registered globally get attached to *every* dataset and yt re-raises
+    # their missing dependencies during field detection.  A data-field
+    # validator lets yt mark the field unavailable instead.
+    registry.add_field(
+        name=(ftype, "jsq"),
+        function=_jsq,
+        sampling_type="local",
+        units="",
+        validators=[ValidateDataField([('parthenon', 'jcon_1'),
+                                       ('parthenon', 'jcon_2'),
+                                       ('parthenon', 'jcon_3')])],
     )
 
 # Define a dict of names, coupled with the functions required to obtain their variables.

@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+
+__license__ = """
+ File: pyharm-write-test-dump
+
+ BSD 3-Clause License
+
+ Copyright (c) 2020-2026, pyharm contributors
+ All rights reserved.
+
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are met:
+
+ 1. Redistributions of source code must retain the above copyright notice, this
+    list of conditions and the following disclaimer.
+
+ 2. Redistributions in binary form must reproduce the above copyright notice,
+    this list of conditions and the following disclaimer in the documentation
+    and/or other materials provided with the distribution.
+
+ 3. Neither the name of the copyright holder nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
+
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+ FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH
+ DAMAGE.
+"""
+
+__doc__ = \
+"""Write a small synthetic KHARMA/Parthenon-style .phdf dump file.
+
+The file mimics a single-block KHARMA output (prims.rho/u/uvec/B, optionally
+cons.e and jcon_1..4) complete with the 'Input' parameter deck, so that
+pyharm's KHARMA reader, the yt Parthenon frontend, and gryt's GR fields can
+all be exercised without a real simulation.  Primitive values are
+deterministic pseudo-random numbers unless --simple is given, which instead
+writes a (rather boring) constant state.
+
+The coordinate deck defaults to the same FMKS setup used by pyharm's own
+test_variables.py.
+"""
+
+import numpy as np
+import h5py
+
+import click
+
+# Defaults: the FMKS parameters from tests/test_variables.py
+DEFAULT_PARAMS = {
+    'base': 'spherical_ks',
+    'transform': 'fmks',
+    'a': 0.9375,
+    'r_in': 1.2175642950007606,
+    'r_out': 1000.0,
+    'hslope': 0.3,
+    'mks_smooth': 0.5,
+    'poly_xt': 0.82,
+    'poly_alpha': 14.0,
+    'gam': 13. / 9.,
+}
+
+
+def write_phdf(fname, params=None, n1=32, n2=16, n3=16,
+               with_B=True, with_cons=True, with_jcon=False,
+               seed=42, simple=False):
+    """Write a synthetic single-block KHARMA-style .phdf dump.
+
+    :param fname: output file name (should end in .phdf)
+    :param params: coordinate/physics parameters; see DEFAULT_PARAMS for keys.
+        Grid-extent logic follows pyharm: MKS-family decks use log-radial
+        x1 in [log(r_in), log(r_out)], x2 in [0, 1], x3 in [0, 2 pi].
+    :param n1, n2, n3: physical zones per direction (n3=1 gives 2D)
+    :param with_B: include prims.B (drop it to test B-less dumps)
+    :param with_cons: include a cons.e scalar field
+    :param with_jcon: include a 4-component jcon tensor field
+    :param seed: RNG seed for the pseudo-random primitives
+    :param simple: write constant, obviously-non-random primitive values
+        instead (rho=1, u=0.1, small fixed velocity/field)
+
+    NB this reproduces the *modern* Parthenon output layout that the yt
+    frontend expects: multi-component variables stored as
+    (block, component, k, j, i), scalars as (block, k, j, i), with component
+    names "<var>_<n>" recorded in Info/ComponentNames in block order.
+    """
+    if params is None:
+        params = dict(DEFAULT_PARAMS)
+    else:
+        params = dict(params)
+
+    transform = params.get('transform', 'null').lower()
+    if 'mks' in transform or 'eks' in transform or 'exponent' in transform:
+        x1min, x1max = np.log(params['r_in']), np.log(params['r_out'])
+    else:
+        x1min, x1max = params['r_in'], params['r_out']
+    x2min, x2max = 0.0, 1.0
+    x3min, x3max = 0.0, 2 * np.pi
+
+    rng = np.random.default_rng(seed)
+
+    # ---- primitives, stored on disk as (block, comp, k, j, i) ----
+    def field(shape, scale):
+        if simple:
+            return np.ones(shape) * scale
+        return rng.random(shape) * scale
+
+    # scale magnitudes roughly like a torus run so derived quantities stay sane
+    rho = field((1, n3, n2, n1), 10.0)
+    u = field((1, n3, n2, n1), 1.0)
+    uvec = np.concatenate([field((1, 1, n3, n2, n1), s)
+                           for s in (0.5, 0.05, 0.7)], axis=1)
+    B = np.concatenate([field((1, 1, n3, n2, n1), s)
+                        for s in (3.0, 0.2, -5.0)], axis=1)
+
+    dnames = ['prims.rho', 'prims.u', 'prims.uvec']
+    ncomps = [1, 1, 3]
+    compnames = ['prims.rho', 'prims.u',
+                 'prims.uvec_0', 'prims.uvec_1', 'prims.uvec_2']
+    datasets = {'prims.rho': rho, 'prims.u': u, 'prims.uvec': uvec}
+
+    if with_B:
+        dnames += ['prims.B']
+        ncomps += [3]
+        compnames += ['prims.B_0', 'prims.B_1', 'prims.B_2']
+        datasets['prims.B'] = B
+
+    if with_cons:
+        dnames += ['cons.e']
+        ncomps += [1]
+        compnames += ['cons.e']
+        datasets['cons.e'] = field((1, n3, n2, n1), 5.0)
+
+    if with_jcon:
+        # NB KHARMA writes jcon 1-indexed, unlike prims.uvec
+        dnames += ['jcon']
+        ncomps += [4]
+        compnames += ['jcon_%d' % i for i in range(1, 5)]
+        datasets['jcon'] = np.concatenate([field((1, 1, n3, n2, n1), 1.0)
+                                           for _ in range(4)], axis=1)
+
+    input_deck = "<parthenon/mesh>\n" \
+                 "nx1 = %d\nnx2 = %d\nnx3 = %d\n" \
+                 "x1min = %r\nx1max = %r\n" \
+                 "x2min = %r\nx2max = %r\n" \
+                 "x3min = %r\nx3max = %r\n" \
+                 % (n1, n2, n3, x1min, x1max, x2min, x2max, x3min, x3max)
+    input_deck += "<coordinates>\n"
+    for key in ('base', 'transform', 'a', 'r_in', 'r_out', 'hslope',
+                'mks_smooth', 'poly_xt', 'poly_alpha'):
+        if key in params:
+            # strings must be unquoted for configparser/the frontend to match
+            input_deck += "%s = %s\n" % (key, params[key])
+    input_deck += "<GRMHD>\ngamma = %r\n" % params.get('gam', 5. / 3.)
+
+    with h5py.File(fname, 'w') as f:
+        Info = f.create_group("Info")
+        Info.attrs["Time"] = 0.0
+        Info.attrs["NCycle"] = 0
+        Info.attrs["NumMeshBlocks"] = 1
+        Info.attrs["MeshBlockSize"] = [n1, n2, n3]
+        Info.attrs["RootGridSize"] = [n1, n2, n3]
+        # [min, max, ratio] per direction; ratios must be 1 for the yt
+        # frontend (log grids unsupported there)
+        Info.attrs["RootGridDomain"] = [x1min, x1max, 1.0,
+                                        x2min, x2max, 1.0,
+                                        x3min, x3max, 1.0]
+        Info.attrs["MaxLevel"] = 0
+        # NB the KHARMA decks that the yt parthenon fork handles declare
+        # *Transformed* coordinates, and it builds an explicit
+        # SphericalTransform only for mks/fmks/explicit-transform decks; a
+        # 'null' transform must be declared UniformSpherical or the frontend
+        # dies on a missing ds.transform.  The Input deck's base/transform
+        # still decide what pyharm and gryt do with the coordinates.
+        if 'mks' in transform or 'eks' in transform or 'exponent' in transform:
+            if 'cartesian' in params.get('base', '').lower():
+                Info.attrs["Coordinates"] = "UniformCartesian"
+            else:
+                Info.attrs["Coordinates"] = "TransformedSpherical"
+        else:
+            Info.attrs["Coordinates"] = "UniformSpherical"
+        Info.attrs["OutputDatasetNames"] = dnames
+        Info.attrs["NumComponents"] = ncomps
+        Info.attrs["ComponentNames"] = [s.encode() for s in compnames]
+        Info.attrs["BoundaryConditions"] = ["periodic"] * 6
+        Info.attrs["IncludesGhost"] = 0
+        Info.attrs["NGhost"] = 0
+
+        for dset, data in datasets.items():
+            f.create_dataset(dset, data=data)
+        f.create_dataset("Levels", data=np.zeros(1, dtype='int32'))
+
+        Loc = f.create_group("Locations")
+        Loc.create_dataset("x", data=np.linspace(x1min, x1max, n1 + 1)[None, :])
+        Loc.create_dataset("y", data=np.linspace(x2min, x2max, n2 + 1)[None, :])
+        Loc.create_dataset("z", data=np.linspace(x3min, x3max, n3 + 1)[None, :])
+
+        f.create_group("Input").attrs["File"] = input_deck
+        Params = f.create_group("Params")
+        Params.attrs["Hydro/AdiabaticIndex"] = params.get('gam', 5. / 3.)
+
+    return fname
+
+
+@click.command()
+@click.option('--fname', '-o', default='synthetic.out0.00000.phdf',
+              type=click.Path(), help='Output file name')
+@click.option('--n1', default=32, type=int, help='Radial zones')
+@click.option('--n2', default=16, type=int, help='Polar zones')
+@click.option('--n3', default=16, type=int, help='Azimuthal zones (1 for 2D)')
+@click.option('--a', default=DEFAULT_PARAMS['a'], type=float, help='BH spin')
+@click.option('--transform', default=DEFAULT_PARAMS['transform'],
+              help='Coordinate transform: fmks, mks, eks, null')
+@click.option('--r-in', default=DEFAULT_PARAMS['r_in'], type=float,
+              help='Inner (event-horizon-ish) radius')
+@click.option('--r-out', default=DEFAULT_PARAMS['r_out'], type=float,
+              help='Outer radius')
+@click.option('--gam', default=DEFAULT_PARAMS['gam'], type=float,
+              help='Adiabatic index')
+@click.option('--no-B', is_flag=True, help='Omit prims.B (B-less dump)')
+@click.option('--with-jcon', is_flag=True,
+              help='Include a 4-component jcon field')
+@click.option('--simple', is_flag=True,
+              help='Constant primitives instead of pseudo-random')
+@click.option('--seed', default=42, type=int, help='RNG seed')
+def write_test_dump(fname, n1, n2, n3, a, transform, r_in, r_out, gam,
+                    no_b, with_jcon, simple, seed):
+    """Write a small synthetic KHARMA-style .phdf for testing/plotting."""
+    params = dict(DEFAULT_PARAMS)
+    params['transform'] = transform
+    params['a'] = a
+    params['r_in'] = r_in
+    params['r_out'] = r_out
+    params['gam'] = gam
+    write_phdf(fname, params=params, n1=n1, n2=n2, n3=n3,
+               with_B=not no_b, with_jcon=with_jcon,
+               simple=simple, seed=seed)
+    print("Wrote synthetic dump %s (%dx%dx%d, %s)"
+          % (fname, n1, n2, n3, transform))
+
+
+if __name__ == "__main__":
+    write_test_dump()
