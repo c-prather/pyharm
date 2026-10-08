@@ -149,7 +149,10 @@ class FluidState:
             elif 'u' not in self.cache and 'UU' in self.cache:
                 self.cache['u'] = self.cache['UU']
             # Make sure we have 'prims'.  TODO no EMHD 'prims' this way, thus no generated EMHD->file
-            if 'prims' not in self.cache:
+            # NB: guard on the required keys existing: FluidState({}) shells
+            # (e.g. sliced copies of in-memory states) must construct cleanly
+            # before their caches are populated.
+            if 'prims' not in self.cache and 'RHO' in self.cache and 'UU' in self.cache:
                 if 'B1' in self.cache:
                     self.cache['prims'] = np.stack((self.cache['RHO'], self.cache['UU'],
                                                     self.cache['U1'], self.cache['U2'], self.cache['U3'],

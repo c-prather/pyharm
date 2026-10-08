@@ -133,7 +133,7 @@ def flatten_thphi(dump, var, at=5, sum=False):
         return var.sum(0)
     else:
         if isinstance(var, str):
-            return np.squeeze(dump[at][var])
+            return np.squeeze(dump[at, :, :][var])
         else:
             return var[at]
 
@@ -262,19 +262,32 @@ def theta_profile(dump, var, start, zones_to_av=1, use_gdet=True, fold=True):
     """
     i_slice = (slice(start, start+zones_to_av), slice(None), slice(None))
 
-    # Slices representing hemispheres starting from the poles
+    # Slices representing hemispheres, ordered from the poles inward so that
+    # the two sums pair mirror zones across the midplane. NB: the bottom
+    # slice must start at the far pole (n2-1); the old slice(None, n2//2-1, -1)
+    # walked the *top* hemisphere backwards, mis-pairing and dropping a band.
     j_top = slice(None, dump['n2']//2)
-    j_bottom = slice(None, dump['n2']//2-1, -1)
+    j_bottom = slice(dump['n2'] - 1, dump['n2']//2 - 1, -1)
 
     if use_gdet:
-        jacobian = dump['gdet'][i_slice] * dump['dx1'] * dump['dx3']
+        # NB: 'gdet' comes squeezed ((N1,N2,1) for axisymmetric metrics);
+        # broadcast it against the integrand explicitly or the product and
+        # the denominator mis-align and a constant variable doesn't
+        # average to itself.
+        jacobian = np.broadcast_to(dump['gdet'][i_slice] * dump['dx1'] * dump['dx3'],
+                                   (zones_to_av, dump['n2'], dump['n3']))
         if isinstance(var, str):
             integrand = dump[i_slice][var] * jacobian
         else:
             integrand = var[i_slice] * jacobian
 
         if fold:
-            return (integrand[:,j_top].sum(axis=(0, 2)) + integrand[:,j_bottom].sum(axis=(0, 2))) / (2*jacobian[:,j_top].sum(axis=(0,2)))
+            # Weighted average over mirror-paired hemispheres: the
+            # denominator must be the gdet-weighted measure of BOTH
+            # hemispheres (the old code normalized by j_top alone, so a
+            # constant averaged to c*(j_top+j_bottom)/(2*j_top) != c on
+            # grids that aren't exactly theta-symmetric).
+            return (integrand[:,j_top].sum(axis=(0, 2)) + integrand[:,j_bottom].sum(axis=(0, 2))) / (jacobian[:,j_top].sum(axis=(0,2)) + jacobian[:,j_bottom].sum(axis=(0,2)))
         else:
             return integrand.sum(axis=(0, 2)) / jacobian.sum(axis=(0,2))
     else:
@@ -316,7 +329,9 @@ def corr_midplane(var, norm=True, at_i1=None):
         R[i_out] = np.real(var_corr) / var_corr.size
 
     if norm:
-        normR = R[:, 0]
+        # NB: .copy() -- without it normR aliases R[:,0], which gets
+        # rewritten during the divide, corrupting all higher lags.
+        normR = R[:, 0].copy()
         for k in range(var.shape[2]):
             R[:, k] /= normR
 
@@ -327,23 +342,25 @@ def corr_midplane(var, norm=True, at_i1=None):
 
 
 def corr_midplane_direct(var, norm=True):
-    """Alternate more volatile implementation of corr_midplane
+    """Direct (non-FFT) implementation of corr_midplane.
+    NB: the old version averaged nothing -- it summed products over both
+    midplane-adjacent theta rows without averaging them first, mixing in
+    cross terms the FFT implementation doesn't have; normalized higher
+    lags then disagreed with the textbook autocorrelation.  Average over
+    theta first, exactly as corr_midplane does, so the two agree.
     """
     jmin = var.shape[1] // 2 - 1
     jmax = var.shape[1] // 2 + 1
 
-    var_norm = np.ones((var.shape[0], 2, var.shape[2]))
-    # Normalize radii separately
-    for i in range(var.shape[0]):
-        vmean = np.mean(var[i, jmin:jmax, :])
-        var_norm[i, :, :] = var[i, jmin:jmax, :] - vmean
-
     R = np.ones((var.shape[0], var.shape[2]))
-    for k in range(var.shape[2]):
-        R[:, k] = np.sum(var_norm * np.roll(var_norm, k, axis=-1), axis=(1, 2)) / 2
+    for i in range(var.shape[0]):
+        var_phi = np.mean(var[i, jmin:jmax, :], axis=0)
+        var_phi = (var_phi - np.mean(var_phi)) / np.std(var_phi)
+        for k in range(var.shape[2]):
+            R[i, k] = np.dot(var_phi, np.roll(var_phi, k)) / var_phi.size
 
     if norm:
-        normR = R[:, 0]
+        normR = R[:, 0].copy()
         for k in range(var.shape[2]):
             R[:, k] /= normR
 
@@ -404,6 +421,11 @@ def pspec(var, dt=5, window=0.33, half_overlap=False, bin="fib"):
         # Hamming no overlap, like comparison paper
         nsamples = data.size // window
 
+        # Non-fib binning keeps the raw FFT grid: reuse the same frequencies
+        # as the fib path (out_freq), sorted ascending with matching spectrum.
+        fidx = np.argsort(out_freq)
+        freqs = out_freq[fidx]
+
         for i in range(nsamples):
             windowed = np.hamming(window) * data[i * window:(i + 1) * window]
             pspec = np.abs(fft.fft(windowed)) ** 2
@@ -416,8 +438,9 @@ def pspec(var, dt=5, window=0.33, half_overlap=False, bin="fib"):
                 if i == 0:
                     out = np.zeros_like(np.array(pspec))
             else:
+                pspec = pspec[fidx]
                 if i == 0:
-                    out = np.zeros(window)
+                    out = np.zeros_like(pspec)
 
             out += pspec
 

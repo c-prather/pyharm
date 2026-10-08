@@ -91,10 +91,21 @@ def write_some_grid(file, outfile, vis, plot, **kwargs):
         print("Building grid: {}, a = {}, {}x{}x{} with radii {}-{}".format(
               kwargs['coordinates'], kwargs['a'], kwargs['n1'], kwargs['n2'], kwargs['n3'],
               kwargs['r_in'], kwargs['r_out']))
-        if kwargs['r_in'] is None:
-            del kwargs['r_in']
-        # Only need connection coeffs for vis grids
-        G = grid.Grid(kwargs, cache_conn=vis)
+        # NB: Grid() needs a 'base' (and spherical/cartesian extent) keys that
+        # the click options don't carry; make_some_grid fills those in.
+        coordinates = kwargs['coordinates']
+        if coordinates in ('minkowski', 'cartesian') or 'mks3' in coordinates:
+            base = 'cartesian_minkowski'
+        else:
+            base = 'ks'
+        G = grid.make_some_grid(
+            base, coordinates,
+            n1=kwargs['n1'], n2=kwargs['n2'], n3=kwargs['n3'],
+            a=kwargs['a'], hslope=kwargs['hslope'],
+            poly_xt=kwargs['poly_xt'], poly_alpha=kwargs['poly_alpha'],
+            mks_smooth=kwargs['mks_smooth'],
+            r_in=kwargs['r_in'], r_out=kwargs['r_out'],
+            cache_conn=vis)  # Only need connection coeffs for vis grids
 
     print("Grid startx: ", G.startx)
     print("Grid stopx: ", G.stopx)

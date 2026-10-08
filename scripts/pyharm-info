@@ -37,6 +37,8 @@ __license__ = """
 import os
 import sys
 import click
+
+import numpy as np
 from astropy.io import ascii
 from astropy.table import Table
 import h5py
@@ -103,16 +105,38 @@ def info(paths, **kwargs):
             else:
                 fnames = [path,]
 
+            if kwargs['pars']:
+                # Print the input parameters embedded in a dump, whatever the
+                # code's convention, then exit.
+                try:
+                    with h5py.File(fnames[0], "r") as f:
+                        if "/Input" in f and "File" in f["/Input"].attrs:
+                            # KHARMA/Parthenon-style: echo the source deck
+                            print(f["/Input"].attrs["File"])
+                        elif "/Input" in f:
+                            for k, v in f["/Input"].attrs.items():
+                                print(f"{k} = {v}")
+                        elif "header" in f:
+                            # iharm3d-style: header dataset is a byte string
+                            for line in np.atleast_1d(f["header"][()]):
+                                if isinstance(line, bytes):
+                                    line = line.decode(errors="replace")
+                                print(line)
+                        else:
+                            print(f"No recognizable parameter block in {fnames[0]}",
+                                  file=sys.stderr)
+                            exit(1)
+                except OSError:
+                    print(f"Could not open {fnames[0]} as an HDF5 file",
+                          file=sys.stderr)
+                    exit(1)
+                continue
+
             if kwargs['all']:
                 for fname in fnames:
                     print(SimulationDump(fname))
             else:
-                if kwargs['pars']:
-                    # TODO if Parthenon-based file etc etc
-                    with h5py.File(fnames[0]) as f:
-                        print(f['/Input'].attrs['File'])
-                else:
-                    print(SimulationDump(fnames[0]))
+                print(SimulationDump(fnames[0]))
 
 if __name__ == "__main__":
     info()

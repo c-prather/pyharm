@@ -181,9 +181,9 @@ def fix(params):
         params['emhd'] = to_number(params['config']['emhd']['on'])
     except:
         try:
-            params['electrons'] = to_number(params['config']['emhd'])
+            params['emhd'] = to_number(params['config']['emhd'])
         except:
-            params['electrons'] = 0
+            params['emhd'] = 0
 
 
     if not ('prim_names' in params):
