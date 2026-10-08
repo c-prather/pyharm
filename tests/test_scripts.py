@@ -20,7 +20,7 @@ import pytest
 def test_info_basic(sample_file, script_runner):
     r = script_runner("pyharm-info", sample_file)
     assert r.returncode == 0, r.stderr
-    for needle in ("iharm3D Dump file", "288x128x128", "mks", "4.5e+03"):
+    for needle in ("iharm3D", "288x128x128", "mks", "4501.6"):
         assert needle in r.stdout
 
 

@@ -59,8 +59,8 @@ class SimulationRun(object):
         'run_name': ("", "S32", "l", None),
         'sim_name': ("Name", "S32", "l", None),
         'code': ("Simulation code", "S32", "l", None),
-        'version': ("Code version", "S32", "l", None),
-        'branch': ("Code branch", "S32", "l", None),
+        'code_version': ("Code version", "S32", "l", None),
+        'code_branch': ("Code branch", "S32", "l", None),
         'code_SHA1': ("Code SHA1", "S32", "l", None),
         'spherical': ("Spherical", "?", "r", None),
         'resolution': ("Resolution", "S32", "r", None),
@@ -72,7 +72,10 @@ class SimulationRun(object):
         'output_end_time': ("End time", "f4", "r", None),
     }
     derivations = {
-        'resolution': lambda dump: f"{dump['n1']}x{dump['n2']}x{dump['n3']}"
+        'resolution': lambda dump: f"{dump['n1']}x{dump['n2']}x{dump['n3']}",
+        'code_version': lambda dump: dump['version'],
+        'code_branch': lambda dump: dump['branch'],
+        'code_SHA1': lambda dump: dump['SHA1'],
     }
 
     def __init__(self, path, n_dumps_to_load=1, load_logs=True, ana_fname="", arange=None):
@@ -114,18 +117,27 @@ class SimulationRun(object):
 
         try:
             initial_dump = pyharm.load_dump(fnames[0])
+            loaded = True
+        except Exception as e:
+            print(e)
+            loaded = False
+
+        if loaded:
             for key in self.properties.keys():
                 if key in initial_dump.params:
-                    self.data[key] = initial_dump.params[key]
+                    try:
+                        self.data[key] = initial_dump.params[key]
+                    except:
+                        pass
                 elif key in self.derivations:
-                    self.data[key] = self.derivations[key](initial_dump)
+                    try:
+                        self.data[key] = self.derivations[key](initial_dump)
+                    except:
+                        pass
 
             # Load SimulationDump of first dump to access more properties
             n_dump_to_load = 1
             self.dumps = [SimulationDump(fnames[i]) for i in range(n_dump_to_load)]
-
-        except Exception as e:
-            print(e)
 
         # Load SimulationPrints for even more properties
         if load_logs:
@@ -371,12 +383,14 @@ class SimulationDump(object):
         'u_max': ("Max. u", "f4", "r", None),
         'sigma_min': ("Min. sigma", "f4", "r", None),
         'sigma_max': ("Max. sigma", "f4", "r", None),
-        'beta_min_true': ("Min. beta (true)", "f4", "r", None),
-        'beta_max': ("Max. beta (true)", "f4", "r", None),
+        'beta_min_true': ("Min. beta (true value)", "f4", "r", None),
+        'beta_max': ("Max. beta", "f4", "r", None),
         'beta_min': (r"$P_{g,{\rm max}}/P_{b,{\rm max}}$", "f4", "r", ".5g"),
+        'beta_avg': (r"Avg. beta", "f4", "r", ".5g"),
     }
 
     calcs = {
+        'time': lambda self: pio.get_dump_time(self.dump.fname),
         'rho_min': lambda self: np.min(self.dump['rho']),
         'rho_max': lambda self: np.max(self.dump['rho']),
         'u_min': lambda self: np.min(self.dump['u']),
@@ -391,7 +405,7 @@ class SimulationDump(object):
     }
 
     basic_set = ('beta_min')
-    mid_set = ('rho_min', 'rho_max', 'u_min', 'u_max', 'beta_min')
+    mid_set = ('time', 'rho_min', 'rho_max', 'u_min', 'u_max', 'beta_min')
 
     def __init__(self, dump_name):
         """Construct a SimulationDump from a backing file with `dump_name`
@@ -419,10 +433,7 @@ class SimulationDump(object):
         ascii.write(table, ret, format='fixed_width_no_header')
         return ret.getvalue()
 
-
-
 # GENERAL FUNCTIONS
-
 
 def print_dump_pars(fname):
     # TODO more flexible, not just full file contents

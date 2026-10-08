@@ -99,8 +99,10 @@ def info(paths, **kwargs):
             print_hst_info(path, verbose=kwargs['verbose'])
             continue
         else:
+            # Defined for dirs and dumps
+            print(SimulationRun(path))
+
             if os.path.isdir(path):
-                print(SimulationRun(path))
                 fnames = io.get_fnames(path)
             else:
                 fnames = [path,]
