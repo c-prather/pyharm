@@ -156,7 +156,7 @@ class KHARMAFile(DumpFile):
                 par_string = par_string.decode("UTF-8")
             params = parameters.parse_parthenon_dat(par_string)
         else:
-            if not isinstance(fname, str):
+            if not isinstance(self.fname, str):
                 return
 
             # Read from the closest parameter file
