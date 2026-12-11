@@ -89,13 +89,14 @@ fns_dict = {# 4-vectors
             'Theta': lambda dump: dump['Pg'] / dump['rho'],
             # entropy
             'K': lambda dump: dump['Pg'] * np.power(dump['rho'], -dump['gam']),
-            'h': lambda dump: 1 + dump['Pg'] + dump['u'],
+            'h': lambda dump: 1 + (dump['Pg'] + dump['u'])/dump['rho'],
             'eta': lambda dump: dump['rho'] + dump['Pg'] + dump['u'] + dump['bsq'],
             # Speeds
             'Gamma': lambda dump: lorentz_calc(dump),
             'cs': lambda dump: np.sqrt(dump['gam'] * dump['Pg'] / (dump['rho'] + dump['gam'] * dump['u'])),
             'vA': lambda dump: alfven_speed(dump),
             'vr': lambda dump: dump["u^r"] / dump["u^t"],
+            'vth': lambda dump: dump["u^th"] / dump["u^t"],
             'Omega': lambda dump: dump["u^phi"] / dump["u^t"] ,
             # TODO magnetosonic, EMHD speed, effective timestep
             # Fluxes in radial direction: Mass, Energy, Angular Momentum
