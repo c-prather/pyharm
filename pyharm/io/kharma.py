@@ -200,6 +200,11 @@ class KHARMAFile(DumpFile):
         params['phdf_aux']['BlockIdx'] = fil.BlockIdx
         params['phdf_aux']['BlockBounds'] = fil.BlockBounds
 
+        # Fill in the version information, overwriting choices made
+        # in parameters.parse_parthenon_dat
+        params['version'] = fil.fid['Params'].attrs.get('Globals/version', parameters.KHARMA_DEFAULT_VERSION)
+        params['version_sha1'] = fil.fid['Params'].attrs.get('Globals/SHA1', 'none')
+
         fil.fid.close()
         del fil
         return params
