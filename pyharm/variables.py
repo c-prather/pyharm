@@ -57,20 +57,20 @@ fns_dict = {# 4-vectors
             'bcov': lambda dump: dump.grid.lower_grid(dump['bcon']),
             # Versions in base coordinates
             # these use the reverse of dxdX/dXdx as they transform *back*
-            'ucon_base': lambda dump: np.einsum("ij...,j...->i...", dump["dxdX"], dump['ucon']),
-            'ucov_base': lambda dump: np.einsum("ij...,j...->i...", dump["dXdx"], dump['ucov']),
-            'bcon_base': lambda dump: np.einsum("ij...,j...->i...", dump["dxdX"], dump['bcon']),
-            'bcov_base': lambda dump: np.einsum("ij...,j...->i...", dump["dXdx"], dump['bcov']),
+            'ucon_base': lambda dump: dump.grid.native_to_ks_con(dump['ucon']),
+            'ucov_base': lambda dump: dump.grid.native_to_ks_cov(dump['ucov']),
+            'bcon_base': lambda dump: dump.grid.native_to_ks_con(dump['bcon']),
+            'bcov_base': lambda dump: dump.grid.native_to_ks_cov(dump['bcov']),
             # Versions in Cartesian
-            'ucon_cart': lambda dump: np.einsum("ij...,j...->i...", dump["dXdx_cart"], dump['ucon_base']),
-            'ucov_cart': lambda dump: np.einsum("ij...,j...->i...", dump["dxdX_cart"], dump['ucov_base']),
-            'bcon_cart': lambda dump: np.einsum("ij...,j...->i...", dump["dXdx_cart"], dump['bcon_base']),
-            'bcov_cart': lambda dump: np.einsum("ij...,j...->i...", dump["dxdX_cart"], dump['bcov_base']),
+            'ucon_cart': lambda dump: dump.grid.ks_to_cart_con(dump['ucon_base']),
+            'ucov_cart': lambda dump: dump.grid.ks_to_cart_cov(dump['ucov_base']),
+            'bcon_cart': lambda dump: dump.grid.ks_to_cart_con(dump['bcon_base']),
+            'bcov_cart': lambda dump: dump.grid.ks_to_cart_cov(dump['bcov_base']),
             # Versions in BL
-            'ucon_bl': lambda dump: np.einsum("ij...,j...->i...", dump['dxdX_bl'], dump['ucon_base']),
-            'ucov_bl': lambda dump: np.einsum("ij...,j...->i...", dump['dXdx_bl'], dump['ucov_base']),
-            'bcon_bl': lambda dump: np.einsum("ij...,j...->i...", dump['dxdX_bl'], dump['bcon_base']),
-            'bcov_bl': lambda dump: np.einsum("ij...,j...->i...", dump['dXdx_bl'], dump['bcov_base']),
+            'ucon_bl': lambda dump: dump.grid.ks_to_bl_con(dump['ucon_base']),
+            'ucov_bl': lambda dump: dump.grid.ks_to_bl_cov(dump['ucov_base']),
+            'bcon_bl': lambda dump: dump.grid.ks_to_bl_con(dump['bcon_base']),
+            'bcov_bl': lambda dump: dump.grid.ks_to_bl_cov(dump['bcov_base']),
             # Renaming
             'rho': lambda dump: dump['RHO'],
             'u': lambda dump: dump['UU'],

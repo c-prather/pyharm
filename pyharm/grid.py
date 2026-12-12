@@ -363,6 +363,15 @@ class Grid:
         return self.ks_to_bl_con(ucov_bl)
     def ks_to_bl_cov(self, ucov_ks):
         return self.bl_to_ks_con(ucov_ks)
+    # Conversion functions for cartesian-ified-KS (not Cartesian KS) <-> spherical-KS
+    def cart_to_ks_con(self, ucon_cart):
+        return np.einsum("ij...,j...->i...", self['dXdx_cart'], ucon_cart)
+    def ks_to_cart_con(self, ucon_ks):
+        return np.einsum("ij...,j...->i...", self['dxdX_cart'], ucon_ks)
+    def cart_to_ks_cov(self, ucov_cart):
+        return self.ks_to_bl_con(ucov_cart)
+    def ks_to_cart_cov(self, ucov_ks):
+        return self.bl_to_ks_con(ucov_ks)
 
 
     def dot(self, ucon, ucov):
