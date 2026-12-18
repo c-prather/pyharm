@@ -33,19 +33,59 @@ __license__ = """
 """
 
 import warnings
+from dataclasses import dataclass
 
 import numpy as np
 
-def compare(a, b, rel=1e-8, near_zero=1e-16):
-    with warnings.catch_warnings():
-        warnings.filterwarnings('ignore', 'invalid value encountered in true_divide',
-                                RuntimeWarning)
-        if not np.all(np.logical_or(np.logical_and(a < near_zero, b < near_zero),
-                                        (b - a)/b < rel)):
-            print("A:", a)
-            print("B:", b)
-            print("Absolute: ", b - a)
-            print("Relative: ", (b - a)/b)
-            return False
+@dataclass
+class CompareResult():
+    a: np.ndarray
+    b: np.ndarray
+    rel: float
+    near_zero: float
+    equal_nan: bool
+    top_n: int
+
+    n_notclose: int | None = None
+
+    def __bool__(self):
+        if self.n_notclose is None:
+            self()
+        return bool(self.n_notclose <= 0)
+
+    def __call__(self):
+        self.close = np.isclose(self.a, self.b, rtol=self.rel, atol=self.near_zero, equal_nan=self.equal_nan)
+        if not np.all(self.close):
+            self.notclose = np.logical_not(self.close)
+
+            # Get top_n most errored values:
+            flat = np.abs(self.a-self.b).ravel()
+            self.n_notclose = np.sum(self.notclose)
+            top_n = min(self.top_n, self.n_notclose)
+            
+            print(f"Top {top_n} (of {self.n_notclose}) not-close entries:")
+            # index which partially sorts array is sliced for n biggest values, sorting is not guaranteed.
+            flat_idx_part = np.argpartition(flat, kth=-top_n)[-top_n:]
+            flat_idx_part_sorted = flat_idx_part[  # sort the top_n values by:
+               # sorting the subset of the array corresponding to the top_n slice
+               # and then reversing that order, and applying the sort to the
+               # indices.
+               np.argsort(flat[flat_idx_part])[::-1]
+            ]
+            self.locs = np.unravel_index(flat_idx_part_sorted, self.notclose.shape)
+            for idx in zip(*self.locs):
+                idx = tuple(map(int, idx))
+                a_at = self.a[idx][()]
+                b_at = self.b[idx][()]
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    print(f"@{idx}: A={a_at},\tB={b_at},\tAbs: {b_at-a_at},\tRel: {np.divide(b_at-a_at, b_at)}")
+
+            print(f"Total not-close entries in shape {self.notclose.shape}: {self.n_notclose}/{np.prod(self.notclose.shape)}")
         else:
-            return True
+            self.n_notclose = 0
+        return bool(self)
+
+def compare(a, b, rel=1e-8, near_zero=1e-16, equal_nan=False, top_n=5):
+    comp = CompareResult(a, b, rel=rel, near_zero=near_zero, equal_nan=equal_nan, top_n=top_n)
+    comp() # must call it to run processing.
+    return comp

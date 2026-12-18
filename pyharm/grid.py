@@ -345,6 +345,22 @@ class Grid:
         """Raise a grid of covariant rank-1 tensors to contravariant ones."""
         return np.einsum("ij...,j...->i...", self['gcon'+_loc_tag(loc.value)], vcov)
 
+    def lower_grid_base(self, vcon_base):
+        """Lower a grid of contravariant rank-1 tensors in base coords to covariant ones."""
+        return np.einsum("ij...,j...->i...", self['gcov_ks'], vcon_base)
+
+    def raise_grid_base(self, vcov_base):
+        """Raise a grid of covariant rank-1 tensors to in base coords contravariant ones."""
+        return np.einsum("ij...,j...->i...", self['gcon_ks'], vcov_base)
+
+    def lower_grid_bl(self, vcon_bl):
+        """Lower a grid of contravariant rank-1 tensors in bl coords to covariant ones."""
+        return np.einsum("ij...,j...->i...", self['gcov_bl'], vcon_bl)
+
+    def raise_grid_bl(self, vcov_bl):
+        """Raise a grid of covariant rank-1 tensors to in bl coords contravariant ones."""
+        return np.einsum("ij...,j...->i...", self['gcon_bl'], vcov_bl)
+
     # Converstion functions for native (F)MKS etc <-> KS
     def ks_to_native_con(self, ucon_ks):
         return np.einsum("i...,ij...->j...", ucon_ks, self['dXdx'])

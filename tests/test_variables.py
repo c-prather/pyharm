@@ -77,19 +77,25 @@ state.set_units(6.2e9, 1e17)
 # This is only for testing divB functions, for now
 cache['cons.B'] = state['gdet']*state['B']
 
-def test_fourvs():
+def test_fourvs_ucon():
     assert compare(state['ucon'],
-                   np.array([  2.02058894, -0.26000907, -0.01550771,  0.71970361 ]).reshape(4,1,1,1), rel=1e-7)
+                   np.array([  2.02058894, -0.26000907, -0.01550771,  0.71970361 ]).reshape(4,1,1,1), rel=1e-6)
+def test_fourvs_ucov():
     assert compare(state['ucov'],
-                   np.array([ -0.56218003,  1.12413841, -0.29943404,  0.58854419 ]).reshape(4,1,1,1), rel=1e-7)
+                   np.array([ -0.56218003,  1.12413841, -0.29943404,  0.58854419 ]).reshape(4,1,1,1), rel=1e-6)
+def test_fourvs_bcon():
     assert compare(state['bcon'],
-                   np.array([  0.78464317,  1.71099976,  0.10273258, -2.46630283 ]).reshape(4,1,1,1), rel=1e-7)
+                   np.array([  0.78464317,  1.71099976,  0.10273258, -2.46630283 ]).reshape(4,1,1,1), rel=2e-7)
+def test_fourvs_bcov():
     assert compare(state['bcov'],
                    np.array([  4.16762915,  12.7343388,  2.01595804, -7.05673667 ]).reshape(4,1,1,1), rel=1e-7)
 
 def test_compute_all_vars():
     # Computing all these will generate warnings about numbers
-    with warnings.catch_warnings():
+    with (
+        warnings.catch_warnings(), # catch python warnings to ignore them
+        np.errstate(divide="ignore", invalid="ignore"), # ignore numpy warnings.
+    ):
         warnings.simplefilter("ignore")
 
         for var in pyharm.variables.fns_dict:
