@@ -75,7 +75,7 @@ class CoordinateSystem(object):
         raise NotImplementedError
 
     def ks_coord(self, x, fourv=False):
-        """Return Spherical Kerr-Schild or Minkowski coordinates corresponding to a point X in native coordinates.
+        """Return Spherical Kerr-Schild or sph-Minkowski coordinates corresponding to a point X in native coordinates.
         Individual coordinates below.
         """
         if fourv:
@@ -84,7 +84,7 @@ class CoordinateSystem(object):
            return np.array([self.r(x), self.th(x), self.phi(x)])
 
     def cart_coord(self, x, fourv=False):
-        """Return Cartesian Kerr-Schild or Minkowski coordinates corresponding to a point X in native coordinates.
+        """Return cartesified-sph-Kerr-Schild or Minkowski coordinates corresponding to a point X in native coordinates.
         Individual coordinates below.
         """
         if fourv:
@@ -260,20 +260,80 @@ class CoordinateSystem(object):
 
     # Transformation matrices are the other system-specific piece
     def dxdX(self, x):
+        """(Abstract method) Return transformation matrix from native to base
+        system for contravariant vectors.
+
+        Implement them so that the base system, ``dx`` is the first index and
+        is contravariant, and the native system ``dX`` is the second index
+        and is covariant. Thus with ``mu`` a base index and ``alpha`` a native
+        index:
+        ```
+        dxdX[mu, alpha] = dx^mu / dX^alpha
+        ```
+        """
         raise NotImplementedError
     
     def dxdX_cart(self, x):
+        """(Abstract method) Return transformation matrix from cartesian to base
+        system for contravariant vectors.
+
+        Implement them so that the base system, ``dx`` is the first index and
+        is contravariant, and the cartesian system ``dX`` is the second index
+        and is covariant. Thus with ``mu`` a base index and ``alpha`` a cartesian
+        index:
+        ```
+        dxdX[mu, alpha] = dx^mu / dX^alpha
+        ```
+        """
         raise NotImplementedError
     
     def dxdX_bl(self, x):
+        """Return transformation matrix from BL to base system for contravariant vectors.
+
+        The convention is, with ``mu`` a base index and ``alpha`` a BL
+        index:
+        ```
+        dxdX[mu, alpha] = dx^mu / dX^alpha
+        ```
+        """
         return self.get_bl().dxdX(self.ks_coord(x, True))
 
-    # Just take an inverse over first (!) 2 indices
+    # Just take an inverse over first (!) 2 indices.
     def dXdx(self, x):
+        """Return inv. transformation from base to native system
+        for contravariant vectors.
+
+        The index order is flipped with respect to dxdX.
+        The convention is, with ``nu`` a base index and ``beta`` a native
+        index:
+        ```
+        dXdx[beta, nu] = dX^beta / dx^nu
+        ```
+        """
         return np.einsum("...ij->ij...", la.inv(np.einsum("ij...->...ij", self.dxdX(x))))
     def dXdx_cart(self, x):
+        """Return inv. transformation from base to cartesian system
+        for contravariant vectors.
+
+        The index order is flipped with respect to dxdX_cart.
+        The convention is, with ``nu`` a base index and ``beta`` a cartesian
+        index:
+        ```
+        dXdx[beta, nu] = dX^beta / dx^nu
+        ```
+        """
         return np.einsum("...ij->ij...", la.inv(np.einsum("ij...->...ij", self.dxdX_cart(x))))
     def dXdx_bl(self, x):
+        """Return inv. transformation from base to BL system
+        for contravariant vectors.
+
+        The index order is flipped with respect to dxdX_bl.
+        The convention is, with ``nu`` a base index and ``beta`` a cartesian
+        index:
+        ```
+        dXdx[beta, nu] = dX^beta / dx^nu
+        ```
+        """
         return np.einsum("...ij->ij...", la.inv(np.einsum("ij...->...ij", self.dxdX_bl(x))))
 
 class Minkowski(CoordinateSystem):
@@ -325,6 +385,17 @@ class Minkowski(CoordinateSystem):
 
     @classmethod
     def dxdX(cls, x):
+        """Return transformation matrix from native (Cartesian Minkowski)
+        to base (also Cartesian Minkowki) system for contravariant vectors.
+
+        This is an identity map.
+
+        The convention is, with ``mu`` a base index and ``alpha`` a native
+        index:
+        ```
+        dxdX[mu, alpha] = dx^mu / dX^alpha
+        ```
+        """
         dxdX = np.zeros([4, 4, *x.shape[1:]])
         for i in range(4):
             dxdX[i, i] = 1
@@ -438,7 +509,17 @@ class KS(CoordinateSystem):
         return r*np.cos(self.th(x))
 
     def dxdX(self, x):
-        """Null Transformation"""
+        """Return transformation matrix from native (spherical-KS)
+        to base (also sph-KS) system for contravariant vectors.
+
+        This is an identity map.
+
+        The convention is, with ``mu`` a base index and ``alpha`` a native
+        index:
+        ```
+        dxdX[mu, alpha] = dx^mu / dX^alpha
+        ```
+        """
         dxdX = np.zeros([4, 4, *x.shape[1:]])
         dxdX[0, 0] = 1
         dxdX[1, 1] = 1
@@ -447,6 +528,19 @@ class KS(CoordinateSystem):
         return dxdX
 
     def dxdX_cart(self, x):
+        """Return transformation matrix from Cartesified-sph-KS
+        to base (sph-KS) system for contravariant vectors.
+
+        This is not a transformation to Cartesian Kerr Schild (CKS), but
+        a basic projection of ``r,theta,phi -> x,y,z`` as if they were usual
+        spherical coordinates.
+
+        The convention is, with ``mu`` a base index and ``alpha`` a cartesian
+        index:
+        ```
+        dxdX[mu, alpha] = dx^mu / dX^alpha
+        ```
+        """
         dxdX = np.zeros([4, 4, *x.shape[1:]])
         r, th, phi = self.bl_coord(x)
         dxdX[0, 0] = 1
@@ -504,6 +598,15 @@ class EKS(KS):
         return np.exp(x[1])
 
     def dxdX(self, x):
+        """Return transformation matrix from native (EKS)
+        to base (sph-KS) system for contravariant vectors.
+
+        The convention is, with ``mu`` a base index and ``alpha`` a native
+        index:
+        ```
+        dxdX[mu, alpha] = dx^mu / dX^alpha
+        ```
+        """
         dxdX = np.zeros([4, 4, *x.shape[1:]])
         dxdX[0, 0] = 1
         dxdX[1, 1] = np.exp(x[1])
@@ -549,6 +652,15 @@ class SEKS(KS):
         return np.exp(x[1] + self.cpow2 * np.power(super_dist, self.npow2))
 
     def dxdX(self, x):
+        """Return transformation matrix from native (SEKS)
+        to base (sph-KS) system for contravariant vectors.
+
+        The convention is, with ``mu`` a base index and ``alpha`` a native
+        index:
+        ```
+        dxdX[mu, alpha] = dx^mu / dX^alpha
+        ```
+        """
         super_dist = np.where(x[1] > self.xn1br, x[1] - self.xn1br, 0.0)
         dxdX = np.zeros([4, 4, *x.shape[1:]])
         dxdX[0, 0] = 1
@@ -606,6 +718,15 @@ class MKS(KS):
         #return np.pi*x[2] + ((1. - self.hslope)/2.)*np.sin(2.*np.pi*x[2])
 
     def dxdX(self, x):
+        """Return transformation matrix from native (MKS)
+        to base (sph-KS) system for contravariant vectors.
+
+        The convention is, with ``mu`` a base index and ``alpha`` a native
+        index:
+        ```
+        dxdX[mu, alpha] = dx^mu / dX^alpha
+        ```
+        """
         dxdX = np.zeros([4, 4, *x.shape[1:]])
         dxdX[0, 0] = 1
         dxdX[1, 1] = np.exp(x[1])
@@ -656,7 +777,15 @@ class FMKS(MKS):
         #return th_g + np.exp(self.mks_smooth * (self.startx1 - x[1])) * (th_j - th_g)
 
     def dxdX(self, x):
-        # TODO evaluate these numerically?
+        """Return transformation matrix from native (FMKS)
+        to base (sph-KS) system for contravariant vectors.
+
+        The convention is, with ``mu`` a base index and ``alpha`` a native
+        index:
+        ```
+        dxdX[mu, alpha] = dx^mu / dX^alpha
+        ```
+        """
         dxdX = np.zeros([4, 4, *x.shape[1:]])
         dxdX[0, 0] = 1
         dxdX[1, 1] = np.exp(x[1])
@@ -740,6 +869,15 @@ class BHAC_MKS(CoordinateSystem):
         return self.r(x)*np.cos(self.th(x))
 
     def dxdX(self, x):
+        """Return transformation matrix from native (BHAC MKS)
+        to base (sph-KS) system for contravariant vectors.
+
+        The convention is, with ``mu`` a base index and ``alpha`` a native
+        index:
+        ```
+        dxdX[mu, alpha] = dx^mu / dX^alpha
+        ```
+        """
         dxdX = np.zeros([4, 4, *x.shape[1:]])
         dxdX[0, 0] = 1
         dxdX[1, 1] = np.exp(x[1])
@@ -793,7 +931,15 @@ class BL(CoordinateSystem):
         return gcov
 
     def dxdX(self, x):
-        """Transformation matrix for vectors from BL to KS"""
+        """Return transformation matrix from native (BL)
+        to base (sph-KS) system for contravariant vectors.
+
+        The convention is, with ``mu`` a base index and ``alpha`` a native
+        index:
+        ```
+        dxdX[mu, alpha] = dx^mu / dX^alpha
+        ```
+        """
         dxdX = np.zeros([4, 4, *x.shape[1:]])
         r, _, _ = self.bl_coord(x)
 
@@ -873,11 +1019,16 @@ class MKS3(CoordinateSystem):
         return self.r(x)*np.cos(self.th(x))
 
     def dxdX(self, x):
+        """Return transformation matrix from native (MKS3)
+        to base (sph-KS) system for contravariant vectors.
+
+        The convention is, with ``mu`` a base index and ``alpha`` a native
+        index:
+        ```
+        dxdX[mu, alpha] = dx^mu / dX^alpha
+        ```
+        """
         dxdX = np.zeros([4, 4, *x.shape[1:]])
-        # TODO take these as params, bring this in line with above w.r.t function name
-        #if koral_rad: R0=-1.35; H0=0.7; MY1=0.002; MY2=0.02; MP0=1.3
-        #else: MAD: R0=0; H0=0.6; MY1=0.0025; MY2=0.025; MP0=1.2
-        #      SANE R0=-2; H0=0.6; MY1=0.0025; MY2=0.025; MP0=1.2
         R0, H0 = self.r0, self.h0
         MY1, MY2, MP0 = self.my1, self.my2, self.mp0
     
