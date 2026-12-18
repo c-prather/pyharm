@@ -768,13 +768,53 @@ class FMKS(MKS):
         self.poly_norm = 0.5 * np.pi * 1. / (1. + 1. / (self.poly_alpha + 1.) *
                                              1. / np.power(self.poly_xt, self.poly_alpha))
 
-    def th(self, x):
-        th_g = np.pi * x[2] + ((1. - self.hslope) / 2.) * np.sin(2. * np.pi * x[2])
+    def th_g(self, x):
+        return np.pi * x[2] + ((1. - self.hslope) / 2.) * np.sin(2. * np.pi * x[2])
+    def dth_g_dX2(self, x):
+        return np.pi + np.pi * ((1. - self.hslope)) * np.cos(2. * np.pi * x[2])
+    
+    def th_j(self, x):
         y = 2 * x[2] - 1.
-        th_j = self.poly_norm * y * (
+        return self.poly_norm * y * (
                     1. + np.power(y / self.poly_xt, self.poly_alpha) / (self.poly_alpha + 1.)) + 0.5 * np.pi
-        return self.correct_small_th(th_g + np.exp(self.mks_smooth * (self.startx1 - x[1])) * (th_j - th_g))
-        #return th_g + np.exp(self.mks_smooth * (self.startx1 - x[1])) * (th_j - th_g)
+    def dth_j_dX2(self, x):
+        y = 2 * x[2] - 1.
+        dydx2 = 2
+        return self.poly_norm * dydx2 * (1. + np.power(y / self.poly_xt, self.poly_alpha))
+
+    def th(self, x):
+        return self.correct_small_th(
+            self.th_g(x) + np.exp(self.mks_smooth * (self.startx1 - x[1])) * (self.th_j(x) - self.th_g(x))
+        )
+    def dthdX1(self, x):
+        return -self.mks_smooth * np.exp(self.mks_smooth * (self.startx1 - x[1])) * (self.th_j(x) - self.th_g(x))
+    def dthdX2(self, x):
+        return self.dth_g_dX2(x) + np.exp(self.mks_smooth * (self.startx1 - x[1])) * (self.dth_j_dX2(x) - self.dth_g_dX2(x))
+
+    def dthdX1_old(self, x):
+        return -(
+            np.exp(self.mks_smooth * (self.startx1 - x[1]))
+            * self.mks_smooth
+            * ( np.pi / 2.
+                - np.pi * x[2]
+                + self.poly_norm * (2. * x[2] - 1.) * (
+                    1 + (
+                       np.power((-1. + 2 *x[2])/self.poly_xt, self.poly_alpha))
+                       / (1 + self.poly_alpha)
+                )
+                -1./2. * (1. - self.hslope) * np.sin(2. * np.pi * x[2])
+            )
+        )
+
+    def dthdX2_old(self, x):
+        return np.pi + (1. - self.hslope) * np.pi * np.cos(2. * np.pi * x[2]) \
+                + np.exp(self.mks_smooth * (self.startx1 - x[1])) \
+                * (-np.pi + 2. * self.poly_norm * (1. + np.power((2. * x[2] - 1.) / self.poly_xt, self.poly_alpha)
+                                                / (self.poly_alpha + 1.))
+                                                + (2. * self.poly_alpha * self.poly_norm * (2. * x[2] - 1.)
+                                                * np.power((2. * x[2] - 1.) / self.poly_xt, self.poly_alpha - 1.))
+                                                / ((1. + self.poly_alpha) * self.poly_xt)
+                                            - (1. - self.hslope) * np.pi * np.cos(2. * np.pi * x[2]))
 
     def dxdX(self, x):
         """Return transformation matrix from native (FMKS)
@@ -789,19 +829,8 @@ class FMKS(MKS):
         dxdX = np.zeros([4, 4, *x.shape[1:]])
         dxdX[0, 0] = 1
         dxdX[1, 1] = np.exp(x[1])
-        dxdX[2, 1] = -np.exp(self.mks_smooth * (self.startx1 - x[1])) * self.mks_smooth *\
-                     (np.pi / 2. - np.pi * x[2] + self.poly_norm * (2. * x[2] - 1.) *
-                      (1 + (np.power((-1. + 2 *x[2]) / self.poly_xt, self.poly_alpha)) /
-                       (1 + self.poly_alpha)) -
-                      1. / 2. * (1. - self.hslope) * np.sin(2. * np.pi * x[2]))
-        dxdX[2, 2] = np.pi + (1. - self.hslope) * np.pi * np.cos(2. * np.pi * x[2]) + \
-                     np.exp(self.mks_smooth * (self.startx1 - x[1])) * \
-                     (-np.pi + 2. * self.poly_norm * (1. + np.power((2. * x[2] - 1.) / self.poly_xt, self.poly_alpha) /
-                                                      (self.poly_alpha + 1.)) +
-                                                     (2. * self.poly_alpha * self.poly_norm * (2. * x[2] - 1.) *
-                                                      np.power((2. * x[2] - 1.) / self.poly_xt, self.poly_alpha - 1.)) /
-                                                     ((1. + self.poly_alpha) * self.poly_xt) -
-                                                    (1. - self.hslope) * np.pi * np.cos(2. * np.pi * x[2]))
+        dxdX[2, 1] = self.dthdX1(x)
+        dxdX[2, 2] = self.dthdX2(x)
         dxdX[3, 3] = 1
         return dxdX
 

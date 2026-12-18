@@ -249,6 +249,17 @@ def test_fmks_dXdx_bl_and_raise_lower(sg, arbv):
     # 4 -> 5 -> 2 compared to 4 -> 1 -> 2
     assert compare(sg.raise_grid_base(sg.bl_to_ks_cov(arbv)), sg.bl_to_ks_con(sg.raise_grid_bl(arbv)))
 
+
+def test_fmks_dthdX(G):
+    assert compare(
+        G.coords.dthdX2_old(G.coord_all()),
+        G.coords.dthdX2(G.coord_all())
+    )
+    assert compare(
+        G.coords.dthdX1_old(G.coord_all()),
+        G.coords.dthdX1(G.coord_all())
+    )
+
 # TODO gcon_ks before vs after
 
 # TODO compute_all like for fluid state, test no errors thrown
