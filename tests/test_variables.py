@@ -44,6 +44,7 @@ import numpy as np
 import pyharm
 from pyharm.fluid_state import FluidState
 from pyharm.grid import Grid
+from pyharm import register_variable
 
 from common import compare
 
@@ -131,3 +132,13 @@ def test_compute_all_vars():
                     assert state[ten+i+j].shape[-3:] == (1,1,1)
 
     # TODO check values against manual or previous computation (GOLD FILES!)
+
+
+def test_registererd_var_on_fluid_state():
+
+    register_variable(lambda state: state['rho']*state['h'], name="tot_enthalpy")
+
+    assert compare(
+        state['tot_enthalpy'],  # uses various variables.py machinery
+        state['rho'] + state['gam'] * state['u']  # only use the rho, u, gam we specified.
+    )

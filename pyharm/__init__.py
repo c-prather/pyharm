@@ -39,8 +39,9 @@ import pyharm.io
 import pyharm.plots
 
 # Directly load a selection of useful functions and aliases to serve as a high-level interface
-from .fluid_state import load_dump
-from .ana_results import load_result, load_results, load_results_glob
+from .fluid_state import load_dump, FluidState
+from .variables import register_variable
+from .ana_results import load_result, load_results, load_results_glob, AnaResults
 from .ana.reductions import *
 from .plots.pretty import pretty
 

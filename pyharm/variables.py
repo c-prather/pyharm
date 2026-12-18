@@ -148,6 +148,38 @@ fns_dict = {# 4-vectors
             'dP0': lambda dump: braginskii_dP(dump)
             }
 
+def register_variable(func=None, *, name=None):
+    """Register a function to compute a variable from a :class:`FluidState`.
+
+    The function should be of a single variable, a :class:`FluidState` object.
+    This can be used as a decorator, or as a function to provide a different
+    ``name`` for registration.
+
+    Examples:
+    ```
+    @register_variable
+    def fives(flstate):
+        return 5 * flstate["ones"]
+    
+    @register_variable(name="teddy")
+    def count_bears(flstate):
+        return 42
+
+    register_variable(lambda state: state['rho']*state['h'], name="tot_enthalpy")
+    ```
+    """
+    print(name)
+
+    def decorator_register(fxn):
+        new_name = name if name else fxn.__name__
+        fns_dict[new_name] =  fxn
+        return fxn
+
+    if func is None:
+        return decorator_register
+    else:
+        return decorator_register(func)
+
 ## Physics functions ##
 
 def lorentz_calc(dump):

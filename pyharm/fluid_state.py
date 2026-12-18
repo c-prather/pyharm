@@ -224,6 +224,57 @@ class FluidState:
             return False
         return True
 
+    # supported unary functions of other variables defined in the fluid
+    # state. As a class-level dict, modifications are shared between all
+    # instances.
+    _supported_unarys = {
+        "sqrt_": np.sqrt,
+        "abs_": np.abs,
+        "log_": np.log10,
+        "ln_": np.log,
+        "inv_": lambda x: 1/x,
+        "neg_": lambda x: -x
+    }
+    @classmethod
+    def register_unary(cls, prefix, func):
+        """Register a unary function for use by FluidState objects.
+        
+        Once registered, the fluid state will support ``state[prefix + key]``
+        access, returning ``func(state[key])`` for any supported ``key``.
+        ``prefix`` is modified to end with an underscore, ``_`` if it does
+        not already. Similarly, underscores are prepended if ``prefix`` is
+        already supported to prevent overwriting the function for all instances.
+        This function returns ``prefix`` with any modifications
+        if you want to capture such re-naming programmatically.
+
+        ``func`` should be a function of one variable, which will be called
+        on arrays.
+
+        Examples:
+        ```
+        fl1 = FluidState(path1)
+        fl2 = FluidState(path2)
+
+        # register on the class or an instance, return value is the prefix
+        sq = FluidState.register_unary("sq", lambda x: np.pow(x, 2))
+        fl1.register_unary("my_func_", lambda x: x - np.pow(x, 1.5))
+        
+        # call after registration
+        fl1["sq_rho"]  # <- note underscore added
+
+        # Also works on other objects
+        fl2[sq+"rho"]  # <- use the return value to get the underscore
+        fl2["my_func_rho"]
+        ```
+        """
+        if prefix[-1] != "_":
+            prefix += "_"
+        if prefix in cls._supported_unarys:
+            print(f"Warning: {prefix} is already a registered unary, munging new entry")
+            return cls.register_unary("_" + prefix, func)
+        cls._supported_unarys[prefix] = func
+        return prefix
+
     def __getitem__(self, key):
         """Get any of a number of different things from the backing dump file, or from a cached version.
         The full list of keys is covered in depth in the documentation at :ref:`keys`.
@@ -295,18 +346,10 @@ class FluidState:
         # Prefixes for a few common 1:1 math operations.
         # Most math should be done by reductions.py
         # Don't bother to cache these, they aren't intensive to calculate
-        if key[:5] == "sqrt_":
-            return np.sqrt(self[key[5:]])
-        if key[:4] == "abs_":
-            return np.abs(self[key[4:]])
-        if key[:4] == "log_":
-            return np.log10(self[key[4:]])
-        if key[:3] == "ln_":
-            return np.log(self[key[3:]])
-        if key[:4] == "inv_":
-            return 1/self[key[4:]]
-        if key[:4] == "neg_":
-            return -self[key[4:]]
+        for prefix, func in self._supported_unarys.items():
+            if key[:len(prefix)] == prefix:
+                return func(self[key[len(prefix):]])
+        
 
         # Return MHD tensor components: don't cache
         if ((key[-2:] == "_0" or key[-2:] == "_1" or key[-2:] == "_2" or key[-2:] == "_3")
