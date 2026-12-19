@@ -42,6 +42,9 @@ These functions exist primarily to standardize reading simulation parameters
 from a number of sources, and name them ~generally the same things.
 """
 
+KHARMA_DEFAULT_VERSION = "kharma-unknown--pyharm-default"
+DEFAULT_GRIDFILE = "none"
+
 def parse_iharm3d_dat(params, fname):
     """Parse the iharm3d params.dat file format to produce a Python dict.
     The params.dat format is:
@@ -51,20 +54,20 @@ def parse_iharm3d_dat(params, fname):
     Where tag is in {dbl, float, int, str} corresponding to desired datatype.
     All lines not in this format are ignored, though conventionally comments begin with '# '
     """
-    fp = open(fname, "r")
-    for line in fp:
-        # Trim out trailing newline, anything after '#', stray parentheses or extra spaces
-        ls = [token.strip('()') for token in line[:-1].split("#")[0].split(" ") if token != '']
-        # And blank lines
-        if len(ls) == 0:
-            continue
-        # Parse according to tag
-        if ls[0] in ["[dbl]", "[float]"]:
-            params[ls[1]] = float(ls[-1])
-        elif ls[0] == "[int]":
-            params[ls[1]] = int(ls[-1])
-        elif ls[0] == "[str]":
-            params[ls[1]] = str(ls[-1])
+    with open(fname, "r") as fp:
+        for line in fp:
+            # Trim out trailing newline, anything after '#', stray parentheses or extra spaces
+            ls = [token.strip('()') for token in line[:-1].split("#")[0].split(" ") if token != '']
+            # And blank lines
+            if len(ls) == 0:
+                continue
+            # Parse according to tag
+            if ls[0] in ["[dbl]", "[float]"]:
+                params[ls[1]] = float(ls[-1])
+            elif ls[0] == "[int]":
+                params[ls[1]] = int(ls[-1])
+            elif ls[0] == "[str]":
+                params[ls[1]] = str(ls[-1])
     return fix(params)
 
 def to_number(entry_string):
@@ -94,8 +97,12 @@ def parse_parthenon_dat(string):
     params = {}
 
     # Things KHARMA will never use/modify but need to be *something* for IL HDF file header
-    params['version'] = "kharma-alpha-0.1"
-    params['gridfile'] = "NONE"
+    # But we want to make clear these choices came from pyharm, not KHARMA,
+    # because KHARMA does have a version now, but older files don't, and we don't
+    # want to create an impression that those files came from a certain version
+    # of KHARMA.
+    params['version'] = KHARMA_DEFAULT_VERSION
+    params['gridfile'] = DEFAULT_GRIDFILE  # may be replaced later
     params['n_prims_passive'] = 0
 
     # This parser expects [section], and uses indents for line continuation
@@ -127,6 +134,29 @@ def parse_parthenon_dat(string):
 
     # And keep the rest
     params['config'] = config
+
+    # Extract gridfile extension for modified gravity runs.
+    # Do this before we replace the 'coordinates' block but without
+    # using the flattened structure, in case we stop flattening above.
+    for block_name, block in params.items():
+        if block_name[:-1] != 'parthenon/output':
+            continue
+        # gcov and Xnative should be minimum needed to define coordinate system
+        if ('coords.gcov' in block['variables']
+            and 'coords.Xnative' in block['variables']
+        ):
+            out_num = block_name[-1]
+            # the timestamp number width is an allowed parthenon/outputN field
+            ts = "0" * block.get("file_number_width", default=5)
+            params['gridfile'] = (params["parthenon/job"]["problem_id"]
+                                  + f'.out{out_num}.{ts}.phdf')
+
+    # Check: maybe we didn't change gridfile yet but we should have
+    if (params['coordinates'].get('theory', default='gr') != 'gr'
+        and params['gridfile'].casefold() == "NONE".casefold()
+    ):
+        print("WARNING: No metric data found in output files"
+              + " based on params, but reading a modified gravity run")
 
     # Translate coordinate naming scheme
     # TODO deprecate params['coordinates'] entirely!

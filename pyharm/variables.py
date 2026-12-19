@@ -57,20 +57,20 @@ fns_dict = {# 4-vectors
             'bcov': lambda dump: dump.grid.lower_grid(dump['bcon']),
             # Versions in base coordinates
             # these use the reverse of dxdX/dXdx as they transform *back*
-            'ucon_base': lambda dump: np.einsum("ij...,j...->i...", dump["dxdX"], dump['ucon']),
-            'ucov_base': lambda dump: np.einsum("ij...,j...->i...", dump["dXdx"], dump['ucov']),
-            'bcon_base': lambda dump: np.einsum("ij...,j...->i...", dump["dxdX"], dump['bcon']),
-            'bcov_base': lambda dump: np.einsum("ij...,j...->i...", dump["dXdx"], dump['bcov']),
+            'ucon_base': lambda dump: dump.grid.native_to_ks_con(dump['ucon']),
+            'ucov_base': lambda dump: dump.grid.native_to_ks_cov(dump['ucov']),
+            'bcon_base': lambda dump: dump.grid.native_to_ks_con(dump['bcon']),
+            'bcov_base': lambda dump: dump.grid.native_to_ks_cov(dump['bcov']),
             # Versions in Cartesian
-            'ucon_cart': lambda dump: np.einsum("ij...,j...->i...", dump["dXdx_cart"], dump['ucon_base']),
-            'ucov_cart': lambda dump: np.einsum("ij...,j...->i...", dump["dxdX_cart"], dump['ucov_base']),
-            'bcon_cart': lambda dump: np.einsum("ij...,j...->i...", dump["dXdx_cart"], dump['bcon_base']),
-            'bcov_cart': lambda dump: np.einsum("ij...,j...->i...", dump["dxdX_cart"], dump['bcov_base']),
+            'ucon_cart': lambda dump: dump.grid.ks_to_cart_con(dump['ucon_base']),
+            'ucov_cart': lambda dump: dump.grid.ks_to_cart_cov(dump['ucov_base']),
+            'bcon_cart': lambda dump: dump.grid.ks_to_cart_con(dump['bcon_base']),
+            'bcov_cart': lambda dump: dump.grid.ks_to_cart_cov(dump['bcov_base']),
             # Versions in BL
-            'ucon_bl': lambda dump: np.einsum("ij...,j...->i...", dump['dxdX_bl'], dump['ucon_base']),
-            'ucov_bl': lambda dump: np.einsum("ij...,j...->i...", dump['dXdx_bl'], dump['ucov_base']),
-            'bcon_bl': lambda dump: np.einsum("ij...,j...->i...", dump['dxdX_bl'], dump['bcon_base']),
-            'bcov_bl': lambda dump: np.einsum("ij...,j...->i...", dump['dXdx_bl'], dump['bcov_base']),
+            'ucon_bl': lambda dump: dump.grid.ks_to_bl_con(dump['ucon_base']),
+            'ucov_bl': lambda dump: dump.grid.ks_to_bl_cov(dump['ucov_base']),
+            'bcon_bl': lambda dump: dump.grid.ks_to_bl_con(dump['bcon_base']),
+            'bcov_bl': lambda dump: dump.grid.ks_to_bl_cov(dump['bcov_base']),
             # Renaming
             'rho': lambda dump: dump['RHO'],
             'u': lambda dump: dump['UU'],
@@ -89,13 +89,14 @@ fns_dict = {# 4-vectors
             'Theta': lambda dump: dump['Pg'] / dump['rho'],
             # entropy
             'K': lambda dump: dump['Pg'] * np.power(dump['rho'], -dump['gam']),
-            'h': lambda dump: 1 + dump['Pg'] + dump['u'],
+            'h': lambda dump: 1 + (dump['Pg'] + dump['u'])/dump['rho'],
             'eta': lambda dump: dump['rho'] + dump['Pg'] + dump['u'] + dump['bsq'],
             # Speeds
             'Gamma': lambda dump: lorentz_calc(dump),
             'cs': lambda dump: np.sqrt(dump['gam'] * dump['Pg'] / (dump['rho'] + dump['gam'] * dump['u'])),
             'vA': lambda dump: alfven_speed(dump),
             'vr': lambda dump: dump["u^r"] / dump["u^t"],
+            'vth': lambda dump: dump["u^th"] / dump["u^t"],
             'Omega': lambda dump: dump["u^phi"] / dump["u^t"] ,
             # TODO magnetosonic, EMHD speed, effective timestep
             # Fluxes in radial direction: Mass, Energy, Angular Momentum
@@ -146,6 +147,38 @@ fns_dict = {# 4-vectors
             # Extended MHD variables
             'dP0': lambda dump: braginskii_dP(dump)
             }
+
+def register_variable(func=None, *, name=None):
+    """Register a function to compute a variable from a :class:`FluidState`.
+
+    The function should be of a single variable, a :class:`FluidState` object.
+    This can be used as a decorator, or as a function to provide a different
+    ``name`` for registration.
+
+    Examples:
+    ```
+    @register_variable
+    def fives(flstate):
+        return 5 * flstate["ones"]
+    
+    @register_variable(name="teddy")
+    def count_bears(flstate):
+        return 42
+
+    register_variable(lambda state: state['rho']*state['h'], name="tot_enthalpy")
+    ```
+    """
+    print(name)
+
+    def decorator_register(fxn):
+        new_name = name if name else fxn.__name__
+        fns_dict[new_name] =  fxn
+        return fxn
+
+    if func is None:
+        return decorator_register
+    else:
+        return decorator_register(func)
 
 ## Physics functions ##
 

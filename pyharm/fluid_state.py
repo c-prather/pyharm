@@ -32,6 +32,7 @@ __license__ = """
  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 """
 
+import os
 import copy
 import numpy as np
 
@@ -76,7 +77,9 @@ class FluidState:
         Generally this will just behave how you want, but it can be confusing if you're really digging around.  If you have the memory,
         you can use ``copy.copy`` or ``copy.deepcopy`` to be certain.
 
-        :param data_source: file name or path to dump, OR dictionary with all arrays of all primitive variables (i.e., starting cache)
+        :param data_source: file name or path-like to dump, OR tuple of (tarfile-path, member-name),
+                            OR dictionary with all arrays of all primitive variables (i.e., starting cache)
+                            to create a state from existing data.
         :param tag: any string, usually long name of dump/model for plotting
         :param amr_level: refinement level at which to interpolate SMR/AMR KHARMA dumps, with 0 as the base. Currently uses nearest neighbor!
         :param ghost_zones: Load ghost zones when reading from a dump file
@@ -91,20 +94,40 @@ class FluidState:
         """
 
         # This chooses an importer based on what we know of filenames/structures
-        if isinstance(data_source, str):
-            self.fname = data_source
-            if multizone:
-                self.reader = io.KHARMAMZFile(data_source)
-                self.multizone = True
-            else:
-                self.reader = io.file_reader(data_source, params=params, ghost_zones=ghost_zones)
-                self.multizone = False
-        elif isinstance(data_source, tuple):
+        if isinstance(data_source, tuple):
+            # A (tarpath, member) string tuple, which we should check for
+            # issues to avoid weirder errors deeper in the implementation:
+            try:
+                tarpath, member = data_source
+            except ValueError: # too many/few things to unpack
+                raise TypeError("`data_source` passed as tuple needs two string members (tarpath, member)")
+            if (not isinstance(tarpath, str) or not isinstance(member, str)):
+                raise TypeError("`data_source` passed as tuple needs two string members (tarpath, member)")
             self.fname = data_source
             self.reader = io.file_reader(data_source, params=params, ghost_zones=ghost_zones)
             self.multizone = False
-        else:
+        elif isinstance(data_source, dict):
+            # Explicitly check if it is a dict, if we default to this case
+            # without checking then we might fail to initialize the cache later
+            # if the user had passed an improper type.
             self.fname = "memory_array"
+            self.multizone = False # Only file sources can be multizone
+            self.reader = None
+        else:
+            # Support all path-like: str, bytes, or PathLib objects, like python's `open`,
+            # if it does not convert than we've used up the valid types, so throw an error.
+            try:
+                self.fname = os.fspath(data_source)
+            except TypeError:
+                raise TypeError("`data_source` must be a path-like identifying a file,"
+                                + f"a dict, or a tuple of (tarpath, member), got: {type(data_source)}")
+            if multizone:
+                self.reader = io.KHARMAMZFile(self.fname)
+                self.multizone = True
+            else:
+                self.reader = io.file_reader(self.fname, params=params, ghost_zones=ghost_zones)
+                self.multizone = False
+            
 
         if tag == "":
             self.tag = self.fname
@@ -120,6 +143,9 @@ class FluidState:
                 self.params = self.reader.params
             except AttributeError as e:
                 print("No parameters provided for in-memory fluid state.  Are you sure?")
+                # still initialize the parameters dict since we are not throwing an
+                # error
+                self.params = {}
         else: # TODO extend?
             self.params = params
         self.units = units
@@ -198,6 +224,57 @@ class FluidState:
             return False
         return True
 
+    # supported unary functions of other variables defined in the fluid
+    # state. As a class-level dict, modifications are shared between all
+    # instances.
+    _supported_unarys = {
+        "sqrt_": np.sqrt,
+        "abs_": np.abs,
+        "log_": np.log10,
+        "ln_": np.log,
+        "inv_": lambda x: 1/x,
+        "neg_": lambda x: -x
+    }
+    @classmethod
+    def register_unary(cls, prefix, func):
+        """Register a unary function for use by FluidState objects.
+        
+        Once registered, the fluid state will support ``state[prefix + key]``
+        access, returning ``func(state[key])`` for any supported ``key``.
+        ``prefix`` is modified to end with an underscore, ``_`` if it does
+        not already. Similarly, underscores are prepended if ``prefix`` is
+        already supported to prevent overwriting the function for all instances.
+        This function returns ``prefix`` with any modifications
+        if you want to capture such re-naming programmatically.
+
+        ``func`` should be a function of one variable, which will be called
+        on arrays.
+
+        Examples:
+        ```
+        fl1 = FluidState(path1)
+        fl2 = FluidState(path2)
+
+        # register on the class or an instance, return value is the prefix
+        sq = FluidState.register_unary("sq", lambda x: np.pow(x, 2))
+        fl1.register_unary("my_func_", lambda x: x - np.pow(x, 1.5))
+        
+        # call after registration
+        fl1["sq_rho"]  # <- note underscore added
+
+        # Also works on other objects
+        fl2[sq+"rho"]  # <- use the return value to get the underscore
+        fl2["my_func_rho"]
+        ```
+        """
+        if prefix[-1] != "_":
+            prefix += "_"
+        if prefix in cls._supported_unarys:
+            print(f"Warning: {prefix} is already a registered unary, munging new entry")
+            return cls.register_unary("_" + prefix, func)
+        cls._supported_unarys[prefix] = func
+        return prefix
+
     def __getitem__(self, key):
         """Get any of a number of different things from the backing dump file, or from a cached version.
         The full list of keys is covered in depth in the documentation at :ref:`keys`.
@@ -269,18 +346,10 @@ class FluidState:
         # Prefixes for a few common 1:1 math operations.
         # Most math should be done by reductions.py
         # Don't bother to cache these, they aren't intensive to calculate
-        if key[:5] == "sqrt_":
-            return np.sqrt(self[key[5:]])
-        if key[:4] == "abs_":
-            return np.abs(self[key[4:]])
-        if key[:4] == "log_":
-            return np.log10(self[key[4:]])
-        if key[:3] == "ln_":
-            return np.log(self[key[3:]])
-        if key[:4] == "inv_":
-            return 1/self[key[4:]]
-        if key[:4] == "neg_":
-            return -self[key[4:]]
+        for prefix, func in self._supported_unarys.items():
+            if key[:len(prefix)] == prefix:
+                return func(self[key[len(prefix):]])
+        
 
         # Return MHD tensor components: don't cache
         if ((key[-2:] == "_0" or key[-2:] == "_1" or key[-2:] == "_2" or key[-2:] == "_3")

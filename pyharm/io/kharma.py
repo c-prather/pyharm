@@ -156,7 +156,7 @@ class KHARMAFile(DumpFile):
                 par_string = par_string.decode("UTF-8")
             params = parameters.parse_parthenon_dat(par_string)
         else:
-            if not isinstance(fname, str):
+            if not isinstance(self.fname, str):
                 return
 
             # Read from the closest parameter file
@@ -199,6 +199,11 @@ class KHARMAFile(DumpFile):
         params['phdf_aux']['isGhost'] = fil.isGhost
         params['phdf_aux']['BlockIdx'] = fil.BlockIdx
         params['phdf_aux']['BlockBounds'] = fil.BlockBounds
+
+        # Fill in the version information, overwriting choices made
+        # in parameters.parse_parthenon_dat
+        params['version'] = fil.fid['Params'].attrs.get('Globals/version', parameters.KHARMA_DEFAULT_VERSION)
+        params['version_sha1'] = fil.fid['Params'].attrs.get('Globals/SHA1', 'none')
 
         fil.fid.close()
         del fil

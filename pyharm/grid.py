@@ -345,24 +345,53 @@ class Grid:
         """Raise a grid of covariant rank-1 tensors to contravariant ones."""
         return np.einsum("ij...,j...->i...", self['gcon'+_loc_tag(loc.value)], vcov)
 
+    def lower_grid_base(self, vcon_base):
+        """Lower a grid of contravariant rank-1 tensors in base coords to covariant ones."""
+        return np.einsum("ij...,j...->i...", self['gcov_ks'], vcon_base)
+
+    def raise_grid_base(self, vcov_base):
+        """Raise a grid of covariant rank-1 tensors to in base coords contravariant ones."""
+        return np.einsum("ij...,j...->i...", self['gcon_ks'], vcov_base)
+
+    def lower_grid_bl(self, vcon_bl):
+        """Lower a grid of contravariant rank-1 tensors in bl coords to covariant ones."""
+        return np.einsum("ij...,j...->i...", self['gcov_bl'], vcon_bl)
+
+    def raise_grid_bl(self, vcov_bl):
+        """Raise a grid of covariant rank-1 tensors to in bl coords contravariant ones."""
+        return np.einsum("ij...,j...->i...", self['gcon_bl'], vcov_bl)
+
     # Converstion functions for native (F)MKS etc <-> KS
+    # abc indices are native, lmn are KS
     def ks_to_native_con(self, ucon_ks):
-        return np.einsum("i...,ij...->j...", ucon_ks, self['dXdx'])
+        return np.einsum("m...,am...->a...", ucon_ks, self['dXdx'])
     def native_to_ks_con(self, ucon):
-        return np.einsum("i...,ij...->j...", ucon, self['dxdX'])
+        return np.einsum("a...,ma...->m...", ucon, self['dxdX'])
     def ks_to_native_cov(self, ucov_ks):
-        return self.native_to_ks_con(ucov_ks)
+        return np.einsum("n...,nb...->b...", ucov_ks, self['dxdX'])
     def native_to_ks_cov(self, ucov):
-        return self.ks_to_native_con(ucov)
+        return np.einsum("b...,bn...->n...", ucov, self['dXdx'])
     # Conversion functions for BL<->KS
-    def bl_to_ks_con(self, ucon_bl):
-        return np.einsum("ij...,j...->i...", self['dXdx_bl'], ucon_bl)
+    # abc are BL(dX), lmn are KS(dx)
     def ks_to_bl_con(self, ucon_ks):
-        return np.einsum("ij...,j...->i...", self['dxdX_bl'], ucon_ks)
-    def bl_to_ks_cov(self, ucov_bl):
-        return self.ks_to_bl_con(ucov_bl)
+        return np.einsum("m...,am...->a...", ucon_ks, self['dXdx_bl'])
+    def bl_to_ks_con(self, ucon_bl):
+        return np.einsum("a...,ma...->m...", ucon_bl, self['dxdX_bl'])
     def ks_to_bl_cov(self, ucov_ks):
-        return self.bl_to_ks_con(ucov_ks)
+        return np.einsum("n...,nb...->b...", ucov_ks, self['dxdX_bl'])
+    def bl_to_ks_cov(self, ucov_bl):
+        return np.einsum("b...,bn...->n...", ucov_bl, self['dXdx_bl'])
+    
+    # Conversion functions for cartesian-ified-KS (not Cartesian KS) <-> spherical-KS
+    # abc are cart(dX), lmn are KS(dx)
+    def ks_to_cart_con(self, ucon_ks):
+        return np.einsum("m...,am...->a...", ucon_ks, self['dXdx_cart'])
+    def cart_to_ks_con(self, ucon_cart):
+        return np.einsum("a...,ma...->m...", ucon_cart, self['dxdX_cart'])
+    def ks_to_cart_cov(self, ucov_ks):
+        return np.einsum("n...,nb...->b...", ucov_ks, self['dxdX_cart'])
+    def cart_to_ks_cov(self, ucov_cart):
+        return np.einsum("b...,bn...->n...", ucov_cart, self['dXdx_cart'])
 
 
     def dot(self, ucon, ucov):
